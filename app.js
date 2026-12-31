@@ -8,7 +8,7 @@ const CONFIG = {
   stEntryRate: 0.5,
   // 従来のパチンコ風に7リーチ（＝確定大当たり＋ST確定）をレア化
   sevenHitRatioInNormal: 0.25, // 通常時大当たりのうち25%が7揃い（ST確定）
-  sevenHitRatioInSt: 0.35,     // ST中大当たりのうち35%が7揃い
+  sevenHitRatioInSt: 0.10,     // ST中大当たりのうち10%が7揃い
   stSpins: 100,
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   jackpotBalls: 1500,
@@ -44,17 +44,22 @@ const CONFIG = {
     green: 0.00682,
     normal: 0.99166
   },
-  // 通常時BGMリスト
+  // BGMリスト（GitHubのルートに同じファイル名で置くだけで再生されます）
   normalBgmList: [
-    {
-      name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
-      src: './bgm_sukisugitemetsu.mp3'
-    },
     {
       name: 'Bratty Jackpot',
       src: './bgm_bratty_jackpot.mp3'
+    },
+    {
+      name: 'battle of ghost',
+      src: './bgm_battle_of_ghost.mp3'
+    },
+    {
+      name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
+      src: './bgm_sukisugitemetsu.mp3'
     }
   ],
+  rushAutoBgmIndex: 2, // ST突入時に自動で切り替わる曲（好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)）
   bgmVolume: 0.35
 };
 
@@ -67,27 +72,59 @@ let busy = false;
 let autoEnabled = false;
 let autoLoopTimer = null;
 // 保留キュー：各要素は { isHit, finalColor, currentColor }
-// 入賞時に最終保留色へ変化させ、そのまま4つの並びで表示する
 let holdQueue = [];
 let soundEnabled = false;
 let audioContext = null;
 
-// 通常時BGM管理
+// BGM管理
 let selectedBgmIndex = Number.isInteger(state.selectedBgmIndex) ? state.selectedBgmIndex : 0;
+let previousMode = state.mode;
+let userOverrodeRushBgm = false;
 const bgmAudio = new Audio();
 bgmAudio.loop = true;
 bgmAudio.preload = 'none';
 bgmAudio.volume = CONFIG.bgmVolume;
 
+function populateBgmSelect() {
+  const select = $('bgmSelect');
+  if (!select) return;
+  select.innerHTML = '';
+  CONFIG.normalBgmList.forEach((track, idx) => {
+    const opt = document.createElement('option');
+    opt.value = String(idx);
+    opt.textContent = track.name;
+    select.appendChild(opt);
+  });
+}
+
 function syncBgmSelect() {
   const select = $('bgmSelect');
   if (!select) return;
+  if (!select.options.length) populateBgmSelect();
   select.value = String(selectedBgmIndex);
 }
 
-function updateNormalBgm() {
-  const shouldPlay = soundEnabled && state.mode === 'normal';
-  if (!shouldPlay) {
+function handleModeBgmTransition() {
+  if (previousMode !== state.mode) {
+    if (state.mode === 'st') {
+      // ラッシュ（ST）突入時に「好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)」へ自動切り替え
+      userOverrodeRushBgm = false;
+      selectedBgmIndex = CONFIG.rushAutoBgmIndex;
+      saveState();
+    } else if (state.mode === 'normal' && selectedBgmIndex === CONFIG.rushAutoBgmIndex && !userOverrodeRushBgm) {
+      // 通常へ戻ったら通常曲（Bratty Jackpot）へ戻す
+      selectedBgmIndex = 0;
+      saveState();
+    }
+    previousMode = state.mode;
+  }
+}
+
+function updateBgm() {
+  handleModeBgmTransition();
+  syncBgmSelect();
+
+  if (!soundEnabled) {
     bgmAudio.pause();
     return;
   }
@@ -118,7 +155,6 @@ function rollStJackpotPayout() {
   return CONFIG.stJackpotBalls;
 }
 
-// 入賞時に当選・最終保留色を抽選し、即座にその色で保留を点灯させる
 function createHoldEntry() {
   const isHit = hitRoll();
   const finalColor = rollFinalHoldColor(isHit);
@@ -234,6 +270,8 @@ function loadState() {
     if (!raw) return freshState();
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return freshState();
+    const rawIdx = Number.isInteger(parsed.selectedBgmIndex) ? parsed.selectedBgmIndex : 0;
+    const validIdx = rawIdx >= 0 && rawIdx < CONFIG.normalBgmList.length ? rawIdx : 0;
     return {
       balls: Number.isFinite(parsed.balls) && parsed.balls >= 0 ? parsed.balls : CONFIG.startingBalls,
       totalSpins: Number.isFinite(parsed.totalSpins) && parsed.totalSpins >= 0 ? parsed.totalSpins : 0,
@@ -242,7 +280,7 @@ function loadState() {
       stRemaining: Number.isFinite(parsed.stRemaining) && parsed.stRemaining >= 0 ? parsed.stRemaining : 0,
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
       lastMessage: '',
-      selectedBgmIndex: Number.isInteger(parsed.selectedBgmIndex) ? parsed.selectedBgmIndex : 0
+      selectedBgmIndex: validIdx
     };
   } catch (error) {
     console.warn('保存データを読み込めません。初期状態で起動します。', error);
@@ -327,8 +365,7 @@ function render() {
     state.history.forEach((item) => { const li = document.createElement('li'); li.textContent = item; $('history').appendChild(li); });
   }
   renderHoldLamps();
-  syncBgmSelect();
-  updateNormalBgm();
+  updateBgm();
 }
 
 function randomSymbol(list = SYMBOLS) {
@@ -375,7 +412,6 @@ function hitRoll() {
   return Math.random() < 1 / CONFIG.normalHitDenominator;
 }
 
-// 従来のパチンコのように、保留を1つずつキューの末尾に追加（入賞）
 function enqueueHold() {
   if (holdQueue.length >= CONFIG.maxHold) return false;
   if (state.mode === 'normal') {
@@ -473,7 +509,6 @@ function jackpot(hitSym = '7') {
 }
 
 async function spin(fromAuto = false) {
-  // 回転中にSTARTボタンを押した場合は、従来のパチンコと同じく保留を1つ貯める（最大4つ）
   if (busy) {
     if (!fromAuto && holdQueue.length < CONFIG.maxHold) {
       if (enqueueHold()) {
@@ -508,7 +543,6 @@ async function spin(fromAuto = false) {
   busy = true;
   state.totalSpins += 1;
 
-  // 入賞時に決まった色・当落をそのまま消化する
   const isHit = currentHold.isHit;
 
   // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
@@ -587,7 +621,6 @@ async function spin(fromAuto = false) {
     }
   }
 
-  // 消化した先頭の保留を削除（残りの保留が左へ詰まる）
   if (holdQueue.length > 0) holdQueue.shift();
 
   $('hero').classList.remove('flash');
@@ -596,7 +629,6 @@ async function spin(fromAuto = false) {
   saveState();
   render();
 
-  // 手動で保留が貯まっている場合は、従来のパチンコのように続けて次回転を消化する
   if (!autoEnabled && holdQueue.length > 0) {
     setTimeout(() => {
       if (!busy && holdQueue.length > 0) spin(false);
@@ -612,7 +644,7 @@ $('soundButton').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   $('soundButton').textContent = soundEnabled ? '🔊 音 ON' : '🔇 音 OFF';
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
-  updateNormalBgm();
+  updateBgm();
 });
 const bgmSelectEl = $('bgmSelect');
 if (bgmSelectEl) {
@@ -620,8 +652,9 @@ if (bgmSelectEl) {
     const idx = Number(e.target.value);
     if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length) {
       selectedBgmIndex = idx;
+      if (state.mode === 'st') userOverrodeRushBgm = true;
       saveState();
-      updateNormalBgm();
+      updateBgm();
     }
   });
 }
@@ -632,6 +665,8 @@ $('resetButton').addEventListener('click', () => {
   holdQueue = [];
   state = freshState();
   selectedBgmIndex = 0;
+  previousMode = 'normal';
+  userOverrodeRushBgm = false;
   saveState();
   setReelsStatic(['1', '7', '9']);
   setHero('THE JOURNEY BEGINS', '', '');
@@ -639,6 +674,7 @@ $('resetButton').addEventListener('click', () => {
   render();
 });
 window.addEventListener('beforeunload', saveState);
+populateBgmSelect();
 buildReelStrips();
 setReelsStatic(['1', '7', '9']);
 render();

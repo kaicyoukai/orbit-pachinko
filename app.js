@@ -7,13 +7,11 @@ const CONFIG = {
   normalHitDenominator: 199,
   stEntryRate: 0.5,
   stSpins: 100,
-  // 1 - (1-p)^100 ~= 80%; this is an illustrative design value.
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   jackpotBalls: 1500,
   stJackpotBalls: 1500,
   maxHold: 4,
   storageKey: 'scueload-prototype-v1',
-  // GitHubのルート（または ./symbols/ に置くなら './symbols/1.png' に変更）
   symbolBasePath: './',
   symbolExt: '.png'
 };
@@ -55,9 +53,7 @@ function buildReelStrips() {
     reel.innerHTML = '';
     const strip = document.createElement('div');
     strip.className = 'reel-strip';
-    strip.style.setProperty('--spin-dur', `${0.28 + idx * 0.05}s`);
-
-    // 縦ループ用に2セット並べる（CSSの translateY(-50%) でシームレス回転）
+    strip.style.setProperty('--spin-dur', `${0.26 + idx * 0.04}s`);
     const loopSymbols = [...SYMBOLS, ...SYMBOLS];
     loopSymbols.forEach((sym) => {
       const item = document.createElement('div');
@@ -65,15 +61,8 @@ function buildReelStrips() {
       item.appendChild(createSymbolElement(sym));
       strip.appendChild(item);
     });
-
     reel.appendChild(strip);
   });
-}
-
-function setReelSpinning(reelIndex, spinning) {
-  const reel = document.querySelectorAll('.reel')[reelIndex];
-  if (!reel) return;
-  reel.classList.toggle('spinning', spinning);
 }
 
 function setReelReach(reelIndex, reach) {
@@ -110,7 +99,7 @@ function startAllReelsSpin() {
     reel.innerHTML = '';
     const strip = document.createElement('div');
     strip.className = 'reel-strip';
-    strip.style.setProperty('--spin-dur', `${0.26 + idx * 0.04}s`);
+    strip.style.setProperty('--spin-dur', `${0.24 + idx * 0.04}s`);
     const rotated = [...SYMBOLS.slice(idx), ...SYMBOLS.slice(0, idx)];
     const loopSymbols = [...rotated, ...rotated];
     loopSymbols.forEach((sym) => {
@@ -165,20 +154,18 @@ function saveState() {
 function formatNumber(n) { return Math.floor(n).toLocaleString('ja-JP'); }
 
 function ensureHoldBar() {
-  const frame = document.querySelector('.reel-frame');
-  if (!frame || $('holdBar')) return;
+  const lcd = document.querySelector('.cabinet-lcd');
+  if (!lcd || $('holdBar')) return;
   const bar = document.createElement('div');
   bar.id = 'holdBar';
   bar.className = 'hold-bar';
   bar.innerHTML = `
-    <span class="hold-label">保留（AUTO入賞）</span>
+    <span class="hold-label">保留</span>
     <div class="hold-lamps" id="holdLamps">
       ${Array.from({ length: CONFIG.maxHold }, (_, i) => `<i class="hold-lamp" data-idx="${i}"></i>`).join('')}
     </div>
   `;
-  const bottom = frame.querySelector('.reel-bottom');
-  if (bottom) frame.insertBefore(bar, bottom);
-  else frame.appendChild(bar);
+  lcd.appendChild(bar);
 }
 
 function renderHoldLamps() {
@@ -199,7 +186,6 @@ function render() {
   $('spinButton').disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdCount === 0);
   $('spinButton').querySelector('small').textContent =
     state.mode === 'st' ? 'ST中・玉消費なし' : `${CONFIG.costPerSpin}玉消費 / 1回転（約${Math.floor(250 / CONFIG.costPerSpin)}回/250玉）`;
-  $('resultText').textContent = state.mode === 'st' ? `ST 残り ${state.stRemaining} 回` : `保留 ${holdCount}/${CONFIG.maxHold}`;
   $('history').innerHTML = '';
   if (!state.history.length) {
     const li = document.createElement('li'); li.className = 'empty-history'; li.textContent = 'まだ大当たりはありません'; $('history').appendChild(li);
@@ -219,17 +205,29 @@ function setHero(kicker, title, message, flash = false) {
   $('hero').classList.toggle('flash', flash);
 }
 
-function playTone(freq = 440, duration = 0.12, type = 'sine') {
-  if (!soundEnabled) return;
+function ensureAudio() {
+  if (!soundEnabled) return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  audioContext = audioContext || new AudioCtx();
+  if (audioContext.state === 'suspended') audioContext.resume();
+  return audioContext;
+}
+
+function playTone(freq = 440, duration = 0.12, type = 'sine', gainPeak = 0.07) {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    audioContext = audioContext || new AudioCtx();
-    if (audioContext.state === 'suspended') audioContext.resume();
-    const osc = audioContext.createOscillator(); const gain = audioContext.createGain();
-    osc.type = type; osc.frequency.value = freq; gain.gain.setValueAtTime(0.06, audioContext.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
-    osc.connect(gain); gain.connect(audioContext.destination); osc.start(); osc.stop(audioContext.currentTime + duration);
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(gainPeak, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
   } catch (error) { console.warn('音声を再生できません。', error); }
 }
 
@@ -244,7 +242,6 @@ function fillHoldFromAuto() {
     if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) break;
     if (state.mode === 'normal') state.balls -= CONFIG.costPerSpin;
     holdCount += 1;
-    playTone(580 + holdCount * 50, 0.05, 'sine');
   }
 }
 
@@ -306,8 +303,6 @@ function jackpot(hitSym = '7') {
   setHero('JACKPOT', '大当たり！', '', true);
   $('spinStatus').textContent = 'JACKPOT';
   setReelsStatic([hitSym, hitSym, hitSym]);
-  playTone(660, .2, 'triangle');
-  setTimeout(() => playTone(880, .3, 'triangle'), 150);
 }
 
 async function spin(fromAuto = false) {
@@ -333,33 +328,28 @@ async function spin(fromAuto = false) {
   $('spinStatus').textContent = 'SPINNING';
   setHero('NOW LOADING', '', '');
   startAllReelsSpin();
-  playTone(220, .07, 'square');
   render();
 
-  const baseWait = fromAuto ? 520 : 750;
-  await wait(baseWait);
+  await wait(fromAuto ? 520 : 750);
 
   // 左停止
   const leftSym = isHit ? '7' : randomSymbol();
   setReelValue(0, leftSym);
-  playTone(360, .06, 'sine');
-  await wait(fromAuto ? 260 : 380);
+  await wait(fromAuto ? 280 : 400);
 
   // 右停止
   const isReach = isHit || Math.random() < (state.mode === 'st' ? .28 : .18);
   const rightSym = isReach ? leftSym : randomSymbol();
   setReelValue(2, rightSym);
-  playTone(420, .06, 'sine');
 
   if (isReach) {
     setReelReach(0, true);
     setReelReach(2, true);
     setHero('CHANCE', 'リーチ！', '');
     $('spinStatus').textContent = 'REACH';
-    playTone(540, .16, 'sawtooth');
-    await wait(fromAuto ? 620 : 950);
+    await wait(fromAuto ? 640 : 980);
   } else {
-    await wait(fromAuto ? 240 : 340);
+    await wait(fromAuto ? 260 : 360);
   }
 
   // 中央停止
@@ -375,7 +365,6 @@ async function spin(fromAuto = false) {
     setReelReach(2, false);
     setHero('NORMAL', '', '');
     $('spinStatus').textContent = 'MISS';
-    playTone(300, .08, 'sine');
 
     if (state.mode === 'st' && state.stRemaining <= 0) {
       state.mode = 'normal';
@@ -400,7 +389,6 @@ $('soundButton').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   $('soundButton').textContent = soundEnabled ? '🔊 音 ON' : '🔇 音 OFF';
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
-  playTone(440, .1);
 });
 $('resetButton').addEventListener('click', () => {
   const ok = window.confirm('持ち玉・回転数・大当たり履歴を初期化します。よろしいですか？');

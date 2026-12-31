@@ -71,6 +71,9 @@ const CONFIG = {
   bgmVolume: 0.35,
   // 7揃いリーチ後に再生する演出動画（GitHubのルートに同じファイル名で置くだけで再生されます）
   sevenReachVideoSrc: './seven_reach.mp4',
+  // 昇格演出用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
+  sevenReachAudioSrc: './seven_reach_audio.mp3',
+  sevenReachAudioVolume: 1.0,
   sevenReachCutinText: '7揃い確定演出!!',
   // 開発者用モード設定
   devPasscode: '1432',
@@ -679,12 +682,60 @@ function ensureSevenReachOverlay() {
   return overlay;
 }
 
+const sevenReachAudio = new Audio();
+sevenReachAudio.preload = 'auto';
+sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
+let sevenReachAudioUnlocked = false;
+let activeSevenReachAudioPlaying = false;
+
+function unlockSevenReachAudio() {
+  try {
+    const resolved = new URL(CONFIG.sevenReachAudioSrc, window.location.href).href;
+    if (sevenReachAudio.src !== resolved) {
+      sevenReachAudio.src = CONFIG.sevenReachAudioSrc;
+    }
+    sevenReachAudio.muted = true;
+    sevenReachAudio.currentTime = 0;
+    const p = sevenReachAudio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        sevenReachAudio.pause();
+        sevenReachAudio.currentTime = 0;
+        sevenReachAudio.muted = false;
+        sevenReachAudioUnlocked = true;
+      }).catch(() => {
+        sevenReachAudio.muted = false;
+      });
+    }
+  } catch (err) {
+    console.warn('昇格音声の事前アンロックに失敗しました。', err);
+  }
+}
+
+function syncActiveSevenReachAudio() {
+  const video = $('sevenReachVideo');
+  if (!video || !video.parentElement || video.parentElement.classList.contains('hidden')) return;
+  if (!soundEnabled) {
+    sevenReachAudio.pause();
+    video.muted = true;
+    return;
+  }
+  if (activeSevenReachAudioPlaying) {
+    video.muted = true;
+    sevenReachAudio.muted = false;
+    sevenReachAudio.play().catch(() => {});
+  } else {
+    video.muted = false;
+    video.play().catch(() => {});
+  }
+}
+
 async function playSevenReachVideo() {
   const overlay = ensureSevenReachOverlay();
   const video = $('sevenReachVideo');
   if (!video) return;
 
-  // 動画の音入り再生を優先するため、再生中はBGMを一時停止
+  // 昇格演出の音（MP3または動画音声）を優先するため、再生中はBGMを一時停止
   sevenVideoWasPlayingBgm = !bgmAudio.paused;
   if (sevenVideoWasPlayingBgm) {
     bgmAudio.pause();
@@ -694,8 +745,20 @@ async function playSevenReachVideo() {
   overlay.style.display = 'flex';
 
   video.src = CONFIG.sevenReachVideoSrc;
-  video.muted = !soundEnabled;
+  video.muted = true;
   video.currentTime = 0;
+
+  activeSevenReachAudioPlaying = false;
+
+  try {
+    const resolvedAudio = new URL(CONFIG.sevenReachAudioSrc, window.location.href).href;
+    if (sevenReachAudio.src !== resolvedAudio) {
+      sevenReachAudio.src = CONFIG.sevenReachAudioSrc;
+    }
+    sevenReachAudio.muted = !soundEnabled;
+    sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
+    sevenReachAudio.currentTime = 0;
+  } catch (_) {}
 
   await new Promise((resolve) => {
     let finished = false;
@@ -706,6 +769,9 @@ async function playSevenReachVideo() {
       video.removeEventListener('error', onError);
       clearTimeout(fallbackTimer);
       video.pause();
+      sevenReachAudio.pause();
+      sevenReachAudio.currentTime = 0;
+      activeSevenReachAudioPlaying = false;
       overlay.classList.add('hidden');
       overlay.style.display = 'none';
       if (sevenVideoWasPlayingBgm && soundEnabled) {
@@ -723,11 +789,27 @@ async function playSevenReachVideo() {
     video.addEventListener('ended', onDone, { once: true });
     video.addEventListener('error', onError, { once: true });
 
-    video.play().catch(() => {
-      // 音声あり自動再生がブロックされた場合は無音フォールバックで再試行
-      video.muted = true;
+    const startVideoFallbackAudio = () => {
+      activeSevenReachAudioPlaying = false;
+      video.muted = !soundEnabled;
       video.play().catch(onError);
-    });
+    };
+
+    // 先に映像を確実に開始
+    video.play().catch(onError);
+
+    if (soundEnabled) {
+      sevenReachAudio.play().then(() => {
+        // 別音声（MP3）が再生できた場合は動画側をミュートして二重再生を防止
+        activeSevenReachAudioPlaying = true;
+        video.muted = true;
+      }).catch(() => {
+        // 別音声が再生できなかった場合のみ動画側の音声へフォールバック
+        startVideoFallbackAudio();
+      });
+    } else {
+      video.muted = true;
+    }
   });
 }
 
@@ -932,7 +1014,11 @@ $('soundButton').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   $('soundButton').textContent = soundEnabled ? '🔊 音 ON' : '🔇 音 OFF';
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
+  if (soundEnabled) {
+    unlockSevenReachAudio();
+  }
   updateBgm();
+  syncActiveSevenReachAudio();
 });
 const bgmSelectEl = $('bgmSelect');
 if (bgmSelectEl) {

@@ -1,82 +1,98 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101426">
-  <meta name="description" content="無料で遊べるオリジナルパチンコ試作品。仮想出玉のみを使用します。">
-  <title>ORBIT PACHINKO - 試作機</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ORBIT PACHINKO</title>
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <main class="page">
+  <div class="page">
     <header class="topbar">
       <div>
-        <p class="eyebrow">ORIGINAL BROWSER GAME / PROTOTYPE 01</p>
+        <div class="eyebrow">ORIGINAL BROWSER GAME</div>
         <h1>ORBIT <span>PACHINKO</span></h1>
       </div>
       <div class="top-actions">
-        <button id="soundButton" class="small-button" type="button" aria-pressed="false">🔇 音 OFF</button>
-        <button id="resetButton" class="small-button danger" type="button">データ初期化</button>
+        <span class="status-pill" id="modePill">通常時</span>
+        <button type="button" class="small-button" id="soundButton" aria-pressed="false">🔇 音 OFF</button>
+        <button type="button" class="small-button danger" id="resetButton">データ初期化</button>
       </div>
     </header>
 
-    <section class="machine" aria-label="パチンコゲーム">
-      <div class="machine-heading">
-        <div><span class="machine-label">MODEL 001</span><h2>e SCUELOAD</h2></div>
-        <div class="status-pill" id="modePill">通常時</div>
-      </div>
+    <main class="cabinet-wrap">
+      <div class="cabinet-stage" id="hero">
+        <img src="./cabinet.png" alt="ORBIT PACHINKO 筐体" class="cabinet-img" />
 
-      <div class="hero" id="hero" aria-live="polite">
-        <div class="hero-stars" aria-hidden="true">✦　·　✧　　✦　·　✧</div>
-        <div class="hero-copy">
-          <p id="heroKicker">THE JOURNEY BEGINS</p>
-          <strong id="heroTitle">あり〇を<br>集めよう</strong>
-          <span id="heroMessage">STARTを押してゲーム開始</span>
+        <div class="cabinet-lcd">
+          <div class="lcd-top">
+            <span id="heroKicker">THE JOURNEY BEGINS</span>
+            <span id="spinStatus">READY</span>
+          </div>
+
+          <div class="lcd-hero">
+            <strong id="heroTitle">星のかけらを<br>集めよう</strong>
+            <span id="heroMessage">STARTまたはオートでゲーム開始</span>
+          </div>
+
+          <div class="reel-frame">
+            <div class="reel-caption">
+              <span>図柄変動</span>
+              <span id="resultText">保留 0/4</span>
+            </div>
+            <div class="reels">
+              <div class="reel"><span class="symbol">7</span></div>
+              <div class="reel"><span class="symbol">★</span></div>
+              <div class="reel"><span class="symbol">7</span></div>
+            </div>
+            <div class="reel-bottom">
+              <span>AUTO入賞</span>
+              <span>ORBIT CHANCE</span>
+            </div>
+          </div>
         </div>
-        <div class="hero-orb" aria-hidden="true"><span>✦</span></div>
-      </div>
 
-      <div class="reel-frame">
-        <div class="reel-caption"><span>図柄変動</span><span id="spinStatus">READY</span></div>
-        <div class="reels" id="reels" aria-label="3つの図柄">
-          <div class="reel"><span class="symbol">7</span></div>
-          <div class="reel"><span class="symbol">★</span></div>
-          <div class="reel"><span class="symbol">7</span></div>
-        </div>
-        <div class="reel-bottom"><span>ORBIT CHANCE</span><span id="resultText">幸運を祈ります</span></div>
-      </div>
-
-      <div class="stats-grid">
-        <div class="stat"><span>持ち玉</span><strong id="balls">5,000</strong></div>
-        <div class="stat"><span>総回転数</span><strong id="totalSpins">0</strong></div>
-        <div class="stat"><span>大当たり</span><strong id="jackpots">0</strong></div>
-        <div class="stat"><span>現在の状態</span><strong id="stateText">通常</strong></div>
+        <button type="button" class="cabinet-push-btn" id="spinButton">
+          <span>START</span>
+          <small>12玉消費 / 1回転（約20回/250玉）</small>
+        </button>
       </div>
 
       <div class="controls">
-        <button id="spinButton" class="spin-button" type="button"><span>START</span><small>250玉消費 / 1回転</small></button>
-        <button id="autoButton" class="auto-button" type="button">オート OFF</button>
+        <button type="button" class="auto-button" id="autoButton">オート OFF</button>
       </div>
-      <p class="notice" id="notice">※このゲームは無料の娯楽用試作品です。現金・景品・換金には一切対応していません。</p>
+    </main>
+
+    <section class="stats-grid">
+      <div class="stat"><span>持ち玉</span><strong id="balls">5,000</strong></div>
+      <div class="stat"><span>総回転数</span><strong id="totalSpins">0</strong></div>
+      <div class="stat"><span>大当たり</span><strong id="jackpots">0</strong></div>
+      <div class="stat"><span>現在の状態</span><strong id="stateText">通常</strong></div>
     </section>
 
+    <p class="notice">※このゲームは無料の娯楽用試作品です。現金・景品・換金には一切対応していません。</p>
+
     <section class="lower-grid">
-      <article class="panel">
-        <div class="panel-title"><h3>遊技データ</h3><span>PLAY DATA</span></div>
-        <div class="data-row"><span>初当たり確率（設計値）</span><strong>1 / 199</strong></div>
-        <div class="data-row"><span>ST突入率（設計値）</span><strong>70%</strong></div>
+      <div class="panel">
+        <div class="panel-title"><h3>台データ</h3><span>SPEC</span></div>
+        <div class="data-row"><span>通常大当たり確率</span><strong>1 / 199</strong></div>
+        <div class="data-row"><span>ST突入率</span><strong>50%</strong></div>
         <div class="data-row"><span>ST回数</span><strong>100回</strong></div>
-        <div class="data-row"><span>ST継続期待値（設計値）</span><strong>約80%</strong></div>
-        <p class="fine-print">ST中の1回転あたりの当選確率を約1.6%に設定。100回転以内に1回以上当選する理論値が約80%です。実際の結果を保証するものではありません。</p>
-      </article>
-      <article class="panel history-panel">
-        <div class="panel-title"><h3>大当たり履歴</h3><span>HISTORY</span></div>
-        <ol id="history" class="history-list"><li class="empty-history">まだ大当たりはありません</li></ol>
-      </article>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h3>大当たり履歴</h3><span>LOG</span></div>
+        <ul class="history-list" id="history">
+          <li class="empty-history">まだ大当たりはありません</li>
+        </ul>
+      </div>
     </section>
-    <footer>ORBIT PACHINKO / PERSONAL FREE PROTOTYPE <span>© Original project</span></footer>
-  </main>
-  <script src="app.js"></script>
+
+    <footer>
+      <span>ORBIT PACHINKO PROTOTYPE</span>
+      <span>DEMO RNG ONLY</span>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
 </body>
 </html>

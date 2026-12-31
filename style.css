@@ -166,11 +166,11 @@ body{margin:0;background:radial-gradient(ellipse at 50% -15%,#2b3766 0,#090d1a 5
 .hold-lamp.color-red .hold-lamp-dot{background:#ff3b5c;box-shadow:0 0 12px #ff3b5c}
 .hold-lamp.color-gold .hold-lamp-dot{background:linear-gradient(135deg,#fff3a1,#ffb700);box-shadow:0 0 14px #ffd700}
 
-/* 通常時BGM切り替え（液晶枠の右下） */
+/* 通常時BGM切り替え（液晶枠の右下・保留とかぶらないように上に配置） */
 .bgm-switch{
   position:absolute;
   right:8px;
-  bottom:8px;
+  bottom:44px;
   z-index:3;
   display:flex;
   align-items:center;

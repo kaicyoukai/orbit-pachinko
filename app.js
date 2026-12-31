@@ -60,6 +60,11 @@ const CONFIG = {
       name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
       src: './bgm_sukisugitemetsu.mp3',
       unlockOnRush: true
+    },
+    {
+      name: 'アウトサイダー',
+      src: './bgm_outsider.wav',
+      unlockOnRush: true
     }
   ],
   rushAutoBgmIndex: 2, // ST突入時に自動で切り替わる曲（好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)）

@@ -643,25 +643,6 @@ function ensureSevenReachOverlay() {
       'overflow:hidden'
     ].join(';');
 
-    const cutin = document.createElement('div');
-    cutin.id = 'sevenReachCutin';
-    cutin.textContent = CONFIG.sevenReachCutinText;
-    cutin.style.cssText = [
-      'position:relative',
-      'z-index:2',
-      'padding:10px 28px',
-      'border:2px solid #ffd54f',
-      'border-radius:999px',
-      'background:linear-gradient(90deg,rgba(180,20,40,0.92),rgba(255,193,7,0.92),rgba(180,20,40,0.92))',
-      'color:#fff',
-      'font-weight:900',
-      'font-size:clamp(18px,3.2vw,30px)',
-      'letter-spacing:0.12em',
-      'text-shadow:0 2px 10px rgba(0,0,0,0.85)',
-      'box-shadow:0 0 28px rgba(255,213,79,0.75)',
-      'margin-bottom:10px'
-    ].join(';');
-
     const video = document.createElement('video');
     video.id = 'sevenReachVideo';
     video.playsInline = true;
@@ -674,27 +655,7 @@ function ensureSevenReachOverlay() {
       'background:#000'
     ].join(';');
 
-    const skipBtn = document.createElement('button');
-    skipBtn.id = 'sevenReachSkipBtn';
-    skipBtn.type = 'button';
-    skipBtn.textContent = 'SKIP';
-    skipBtn.style.cssText = [
-      'position:absolute',
-      'top:10px',
-      'right:12px',
-      'z-index:3',
-      'padding:5px 12px',
-      'border-radius:999px',
-      'border:1px solid rgba(255,255,255,0.45)',
-      'background:rgba(0,0,0,0.65)',
-      'color:#fff',
-      'font-size:12px',
-      'cursor:pointer'
-    ].join(';');
-
-    overlay.appendChild(cutin);
     overlay.appendChild(video);
-    overlay.appendChild(skipBtn);
     lcd.appendChild(overlay);
   }
   return overlay;
@@ -703,7 +664,6 @@ function ensureSevenReachOverlay() {
 async function playSevenReachVideo() {
   const overlay = ensureSevenReachOverlay();
   const video = $('sevenReachVideo');
-  const skipBtn = $('sevenReachSkipBtn');
   if (!video) return;
 
   // 動画の音入り再生を優先するため、再生中はBGMを一時停止
@@ -719,10 +679,6 @@ async function playSevenReachVideo() {
   video.muted = !soundEnabled;
   video.currentTime = 0;
 
-  // 事前カットイン演出（図柄を揃える前のワンクッション）
-  setHero('SUPER CHANCE', '7揃い演出発生!!', '', true);
-  await wait(850);
-
   await new Promise((resolve) => {
     let finished = false;
     const cleanup = () => {
@@ -730,7 +686,6 @@ async function playSevenReachVideo() {
       finished = true;
       video.removeEventListener('ended', onDone);
       video.removeEventListener('error', onError);
-      if (skipBtn) skipBtn.removeEventListener('click', onDone);
       clearTimeout(fallbackTimer);
       video.pause();
       overlay.classList.add('hidden');
@@ -749,7 +704,6 @@ async function playSevenReachVideo() {
 
     video.addEventListener('ended', onDone, { once: true });
     video.addEventListener('error', onError, { once: true });
-    if (skipBtn) skipBtn.addEventListener('click', onDone, { once: true });
 
     video.play().catch(() => {
       // 音声あり自動再生がブロックされた場合は無音フォールバックで再試行

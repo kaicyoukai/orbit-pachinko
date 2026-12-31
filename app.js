@@ -48,15 +48,18 @@ const CONFIG = {
   normalBgmList: [
     {
       name: 'Bratty Jackpot',
-      src: './bgm_bratty_jackpot.mp3'
+      src: './bgm_bratty_jackpot.mp3',
+      unlockOnRush: false
     },
     {
       name: 'battle of ghost',
-      src: './bgm_battle_of_ghost.mp3'
+      src: './bgm_battle_of_ghost.mp3',
+      unlockOnRush: false
     },
     {
       name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
-      src: './bgm_sukisugitemetsu.mp3'
+      src: './bgm_sukisugitemetsu.mp3',
+      unlockOnRush: true
     }
   ],
   rushAutoBgmIndex: 2, // ST突入時に自動で切り替わる曲（好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)）
@@ -76,8 +79,9 @@ let holdQueue = [];
 let soundEnabled = false;
 let audioContext = null;
 
-// BGM管理
-let selectedBgmIndex = Number.isInteger(state.selectedBgmIndex) ? state.selectedBgmIndex : 0;
+// BGM解放・選択管理
+let rushBgmUnlocked = Boolean(state.rushBgmUnlocked) || state.mode === 'st';
+let selectedBgmIndex = sanitizeBgmIndex(state.selectedBgmIndex, rushBgmUnlocked);
 let previousMode = state.mode;
 let userOverrodeRushBgm = false;
 const bgmAudio = new Audio();
@@ -85,11 +89,27 @@ bgmAudio.loop = true;
 bgmAudio.preload = 'none';
 bgmAudio.volume = CONFIG.bgmVolume;
 
+function isTrackUnlocked(idx, unlockedFlag = rushBgmUnlocked) {
+  const track = CONFIG.normalBgmList[idx];
+  if (!track) return false;
+  if (track.unlockOnRush && !unlockedFlag) return false;
+  return true;
+}
+
+function sanitizeBgmIndex(idx, unlockedFlag = rushBgmUnlocked) {
+  if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length && isTrackUnlocked(idx, unlockedFlag)) {
+    return idx;
+  }
+  return 0;
+}
+
 function populateBgmSelect() {
   const select = $('bgmSelect');
   if (!select) return;
   select.innerHTML = '';
   CONFIG.normalBgmList.forEach((track, idx) => {
+    const unlocked = isTrackUnlocked(idx);
+    if (track.unlockOnRush && !unlocked) return; // 未解放のラッシュ曲は選択肢に出さない
     const opt = document.createElement('option');
     opt.value = String(idx);
     opt.textContent = track.name;
@@ -100,14 +120,16 @@ function populateBgmSelect() {
 function syncBgmSelect() {
   const select = $('bgmSelect');
   if (!select) return;
-  if (!select.options.length) populateBgmSelect();
+  populateBgmSelect();
+  selectedBgmIndex = sanitizeBgmIndex(selectedBgmIndex);
   select.value = String(selectedBgmIndex);
 }
 
 function handleModeBgmTransition() {
   if (previousMode !== state.mode) {
     if (state.mode === 'st') {
-      // ラッシュ（ST）突入時に「好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)」へ自動切り替え
+      // ラッシュ（ST）突入時にBGM解放＆「好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)」へ自動切り替え
+      rushBgmUnlocked = true;
       userOverrodeRushBgm = false;
       selectedBgmIndex = CONFIG.rushAutoBgmIndex;
       saveState();
@@ -260,7 +282,8 @@ function freshState() {
     stRemaining: 0,
     history: [],
     lastMessage: '',
-    selectedBgmIndex: 0
+    selectedBgmIndex: 0,
+    rushBgmUnlocked: false
   };
 }
 
@@ -270,17 +293,20 @@ function loadState() {
     if (!raw) return freshState();
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return freshState();
+    const mode = parsed.mode === 'st' ? 'st' : 'normal';
+    const unlocked = Boolean(parsed.rushBgmUnlocked) || mode === 'st';
     const rawIdx = Number.isInteger(parsed.selectedBgmIndex) ? parsed.selectedBgmIndex : 0;
-    const validIdx = rawIdx >= 0 && rawIdx < CONFIG.normalBgmList.length ? rawIdx : 0;
+    const validIdx = sanitizeBgmIndex(rawIdx, unlocked);
     return {
       balls: Number.isFinite(parsed.balls) && parsed.balls >= 0 ? parsed.balls : CONFIG.startingBalls,
       totalSpins: Number.isFinite(parsed.totalSpins) && parsed.totalSpins >= 0 ? parsed.totalSpins : 0,
       jackpots: Number.isFinite(parsed.jackpots) && parsed.jackpots >= 0 ? parsed.jackpots : 0,
-      mode: parsed.mode === 'st' ? 'st' : 'normal',
+      mode,
       stRemaining: Number.isFinite(parsed.stRemaining) && parsed.stRemaining >= 0 ? parsed.stRemaining : 0,
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
       lastMessage: '',
-      selectedBgmIndex: validIdx
+      selectedBgmIndex: validIdx,
+      rushBgmUnlocked: unlocked
     };
   } catch (error) {
     console.warn('保存データを読み込めません。初期状態で起動します。', error);
@@ -291,6 +317,7 @@ function loadState() {
 function saveState() {
   try {
     state.selectedBgmIndex = selectedBgmIndex;
+    state.rushBgmUnlocked = rushBgmUnlocked;
     localStorage.setItem(CONFIG.storageKey, JSON.stringify(state));
   }
   catch (error) { console.warn('このブラウザでは保存できません。ゲーム中のみデータが保持されます。', error); }
@@ -481,6 +508,7 @@ function jackpot(hitSym = '7') {
     if (entersSt) {
       state.mode = 'st';
       state.stRemaining = CONFIG.stSpins;
+      rushBgmUnlocked = true;
     }
   } else {
     state.stRemaining = CONFIG.stSpins;
@@ -650,7 +678,7 @@ const bgmSelectEl = $('bgmSelect');
 if (bgmSelectEl) {
   bgmSelectEl.addEventListener('change', (e) => {
     const idx = Number(e.target.value);
-    if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length) {
+    if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length && isTrackUnlocked(idx)) {
       selectedBgmIndex = idx;
       if (state.mode === 'st') userOverrodeRushBgm = true;
       saveState();
@@ -664,6 +692,7 @@ $('resetButton').addEventListener('click', () => {
   stopAuto();
   holdQueue = [];
   state = freshState();
+  rushBgmUnlocked = false;
   selectedBgmIndex = 0;
   previousMode = 'normal';
   userOverrodeRushBgm = false;

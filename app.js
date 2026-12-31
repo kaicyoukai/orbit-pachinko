@@ -16,7 +16,19 @@ const CONFIG = {
   maxHold: 4,
   storageKey: 'scueload-prototype-v1',
   symbolBasePath: './',
-  symbolExt: '.png'
+  symbolExt: '.png',
+  // 通常時BGMリスト（GitHubのルートに同じファイル名で置くだけで再生されます）
+  normalBgmList: [
+    {
+      name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
+      src: './bgm_sukisugitemetsu.mp3'
+    },
+    {
+      name: 'Bratty Jackpot',
+      src: './bgm_bratty_jackpot.mp3'
+    }
+  ],
+  bgmVolume: 0.35
 };
 
 const SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -30,6 +42,36 @@ let autoLoopTimer = null;
 let holdCount = 0;
 let soundEnabled = false;
 let audioContext = null;
+
+// 通常時BGM管理
+let selectedBgmIndex = Number.isInteger(state.selectedBgmIndex) ? state.selectedBgmIndex : 0;
+const bgmAudio = new Audio();
+bgmAudio.loop = true;
+bgmAudio.preload = 'none';
+bgmAudio.volume = CONFIG.bgmVolume;
+
+function syncBgmSelect() {
+  const select = $('bgmSelect');
+  if (!select) return;
+  select.value = String(selectedBgmIndex);
+}
+
+function updateNormalBgm() {
+  const shouldPlay = soundEnabled && state.mode === 'normal';
+  if (!shouldPlay) {
+    bgmAudio.pause();
+    return;
+  }
+  const track = CONFIG.normalBgmList[selectedBgmIndex] || CONFIG.normalBgmList[0];
+  if (!track) return;
+  const resolved = new URL(track.src, window.location.href).href;
+  if (bgmAudio.src !== resolved) {
+    bgmAudio.src = track.src;
+  }
+  bgmAudio.play().catch((err) => {
+    console.warn('BGMを再生できません（ファイル未配置またはブラウザ制限）。', err);
+  });
+}
 
 function symbolSrc(sym) {
   return `${CONFIG.symbolBasePath}${sym}${CONFIG.symbolExt}`;
@@ -125,7 +167,8 @@ function freshState() {
     mode: 'normal',
     stRemaining: 0,
     history: [],
-    lastMessage: ''
+    lastMessage: '',
+    selectedBgmIndex: 0
   };
 }
 
@@ -142,7 +185,8 @@ function loadState() {
       mode: parsed.mode === 'st' ? 'st' : 'normal',
       stRemaining: Number.isFinite(parsed.stRemaining) && parsed.stRemaining >= 0 ? parsed.stRemaining : 0,
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
-      lastMessage: ''
+      lastMessage: '',
+      selectedBgmIndex: Number.isInteger(parsed.selectedBgmIndex) ? parsed.selectedBgmIndex : 0
     };
   } catch (error) {
     console.warn('保存データを読み込めません。初期状態で起動します。', error);
@@ -151,7 +195,10 @@ function loadState() {
 }
 
 function saveState() {
-  try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
+  try {
+    state.selectedBgmIndex = selectedBgmIndex;
+    localStorage.setItem(CONFIG.storageKey, JSON.stringify(state));
+  }
   catch (error) { console.warn('このブラウザでは保存できません。ゲーム中のみデータが保持されます。', error); }
 }
 
@@ -197,6 +244,8 @@ function render() {
     state.history.forEach((item) => { const li = document.createElement('li'); li.textContent = item; $('history').appendChild(li); });
   }
   renderHoldLamps();
+  syncBgmSelect();
+  updateNormalBgm();
 }
 
 function randomSymbol(list = SYMBOLS) {
@@ -434,13 +483,26 @@ $('soundButton').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   $('soundButton').textContent = soundEnabled ? '🔊 音 ON' : '🔇 音 OFF';
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
+  updateNormalBgm();
 });
+const bgmSelectEl = $('bgmSelect');
+if (bgmSelectEl) {
+  bgmSelectEl.addEventListener('change', (e) => {
+    const idx = Number(e.target.value);
+    if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length) {
+      selectedBgmIndex = idx;
+      saveState();
+      updateNormalBgm();
+    }
+  });
+}
 $('resetButton').addEventListener('click', () => {
   const ok = window.confirm('持ち玉・回転数・大当たり履歴を初期化します。よろしいですか？');
   if (!ok) return;
   stopAuto();
   holdCount = 0;
   state = freshState();
+  selectedBgmIndex = 0;
   saveState();
   setReelsStatic(['1', '7', '9']);
   setHero('THE JOURNEY BEGINS', '', '');

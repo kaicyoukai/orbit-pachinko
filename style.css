@@ -129,6 +129,42 @@ body{margin:0;background:radial-gradient(ellipse at 50% -15%,#2b3766 0,#090d1a 5
 .hold-lamp.active{background:var(--gold);border-color:#fff3c4;box-shadow:0 0 10px #ffd77a}
 .hold-lamp.reading{background:var(--pink);border-color:#ffd6e8;box-shadow:0 0 12px #ff80b5}
 
+/* 通常時BGM切り替え（液晶枠の右下） */
+.bgm-switch{
+  position:absolute;
+  right:8px;
+  bottom:8px;
+  z-index:3;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 6px;
+  border-radius:999px;
+  background:#070b18cc;
+  border:1px solid #7deaff66;
+  box-shadow:0 2px 10px #000a;
+}
+.bgm-label{
+  font-size:8px;
+  font-weight:900;
+  letter-spacing:.08em;
+  color:var(--cyan);
+}
+.bgm-switch select{
+  max-width:128px;
+  background:transparent;
+  color:var(--text);
+  border:none;
+  font-size:9px;
+  font-weight:700;
+  outline:none;
+  cursor:pointer;
+}
+.bgm-switch select option{
+  background:#0c1429;
+  color:var(--text);
+}
+
 .cabinet-push-btn{position:absolute;left:50%;bottom:4.2%;transform:translateX(-50%);width:44%;min-height:56px;border:2px solid #ffe5a3;border-radius:999px;background:linear-gradient(110deg,#f2a73d,#ffe7a0,#e69a35);color:#2b1633;font-weight:1000;cursor:pointer;box-shadow:0 0 22px #ffd77a99,0 4px 0 #7b4e1e}
 .cabinet-push-btn span{display:block;font-size:17px;letter-spacing:.14em}
 .cabinet-push-btn small{display:block;font-size:9px}
@@ -159,4 +195,5 @@ footer{display:flex;justify-content:space-between;color:#65718f;font-size:9px;ma
   .stats-grid{grid-template-columns:repeat(2,1fr)}
   .lower-grid{grid-template-columns:1fr}
   .cabinet-push-btn{width:56%}
+  .bgm-switch select{max-width:104px}
 }

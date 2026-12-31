@@ -71,7 +71,10 @@ const CONFIG = {
   bgmVolume: 0.35,
   // 7揃いリーチ後に再生する演出動画（GitHubのルートに同じファイル名で置くだけで再生されます）
   sevenReachVideoSrc: './seven_reach.mov',
-  sevenReachCutinText: '7揃い確定演出!!'
+  sevenReachCutinText: '7揃い確定演出!!',
+  // 開発者用モード設定
+  devPasscode: '7777',
+  devSevenHoldDelay: 3 // 3保留後（現在の保留を消化したあと3つ目、または保留キューの3番目）に7揃いを発生
 };
 
 const SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -185,15 +188,130 @@ function rollStJackpotPayout() {
   return CONFIG.stJackpotBalls;
 }
 
-function createHoldEntry() {
-  const isHit = hitRoll();
-  const finalColor = rollFinalHoldColor(isHit);
+
+let devModeUnlocked = false;
+let devQueuedSevenIndex = -1; // holdQueue 内の予約インデックス（0始まり：2で3保留目）
+let devPendingSevenAfterQueue = 0; // キューが空になったあとの追加待機カウント
+
+function createHoldEntry(forceSevenHit = false) {
+  const isHit = forceSevenHit ? true : hitRoll();
+  const finalColor = forceSevenHit ? 'gold' : rollFinalHoldColor(isHit);
   return {
     isHit,
     finalColor,
-    currentColor: finalColor
+    currentColor: finalColor,
+    forceSevenHit: Boolean(forceSevenHit)
   };
 }
+
+function setDevStatus(text) {
+  const el = $('devStatusText');
+  if (el) el.textContent = text;
+}
+
+function reserveSevenInThreeHolds() {
+  // 現在の保留を1つ目として数え、3保留目（インデックス2）を7揃い確定にする
+  const targetIdx = CONFIG.devSevenHoldDelay - 1; // 2
+
+  // 足りない分の保留を補充（通常時は玉消費なしで演出確認用として確保）
+  while (holdQueue.length <= targetIdx) {
+    holdQueue.push(createHoldEntry(false));
+  }
+
+  // 既存の予約があればクリア
+  holdQueue.forEach((entry) => {
+    entry.forceSevenHit = false;
+  });
+
+  holdQueue[targetIdx].isHit = true;
+  holdQueue[targetIdx].forceSevenHit = true;
+  holdQueue[targetIdx].finalColor = 'gold';
+  holdQueue[targetIdx].currentColor = 'gold';
+  devQueuedSevenIndex = targetIdx;
+  devPendingSevenAfterQueue = 0;
+
+  renderHoldLamps();
+  setDevStatus(`予約完了：${CONFIG.devSevenHoldDelay}保留目で7揃い確定（保留ランプ金）`);
+}
+
+function ensureDevDock() {
+  if ($('devDock')) return;
+
+  const dock = document.createElement('div');
+  dock.id = 'devDock';
+  dock.className = 'dev-dock';
+  dock.style.cssText = [
+    'margin:14px auto 24px',
+    'max-width:680px',
+    'padding:10px 14px',
+    'border-radius:12px',
+    'border:1px solid rgba(255,255,255,0.16)',
+    'background:rgba(12,16,28,0.88)',
+    'color:#dbe4ff',
+    'font-size:12px',
+    'display:flex',
+    'flex-wrap:wrap',
+    'align-items:center',
+    'gap:8px',
+    'justify-content:space-between'
+  ].join(';');
+
+  dock.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong style="color:#ffd54f;">DEV</strong>
+      <input
+        id="devPasscodeInput"
+        type="password"
+        inputmode="numeric"
+        placeholder="パスコードを入力"
+        aria-label="開発者パスコード"
+        style="width:140px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:#070a12;color:#fff;font-size:12px;"
+      />
+      <button
+        id="devUnlockButton"
+        type="button"
+        style="padding:6px 12px;border-radius:8px;border:1px solid rgba(255,213,79,0.5);background:rgba(255,213,79,0.15);color:#ffd54f;font-weight:700;cursor:pointer;"
+      >解除</button>
+      <button
+        id="devSeven3HoldButton"
+        type="button"
+        disabled
+        style="padding:6px 12px;border-radius:8px;border:1px solid rgba(255,82,82,0.5);background:rgba(255,82,82,0.18);color:#ff8a80;font-weight:700;cursor:pointer;opacity:0.5;"
+      >3保留後 7揃い予約</button>
+    </div>
+    <span id="devStatusText" style="color:#9fb0d8;">パスコード未入力（初期: 7777）</span>
+  `;
+
+  document.body.appendChild(dock);
+
+  const unlockBtn = $('devUnlockButton');
+  const inputEl = $('devPasscodeInput');
+  const triggerBtn = $('devSeven3HoldButton');
+
+  const tryUnlock = () => {
+    const val = (inputEl?.value || '').trim();
+    if (val === CONFIG.devPasscode) {
+      devModeUnlocked = true;
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.style.opacity = '1';
+      }
+      setDevStatus('開発者モード解除済み');
+    } else {
+      setDevStatus('パスコードが違います');
+    }
+  };
+
+  unlockBtn?.addEventListener('click', tryUnlock);
+  inputEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') tryUnlock();
+  });
+  triggerBtn?.addEventListener('click', () => {
+    if (!devModeUnlocked) return;
+    reserveSevenInThreeHolds();
+  });
+}
+
 
 function symbolSrc(sym) {
   return `${CONFIG.symbolBasePath}${sym}${CONFIG.symbolExt}`;
@@ -723,11 +841,11 @@ async function spin(fromAuto = false) {
 
   // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
   // ハズレ時は7リーチを絶対に発生させない
-  const isSevenHit = isHit && (
+  const isSevenHit = Boolean(currentHold.forceSevenHit) || (isHit && (
     state.mode === 'st'
       ? Math.random() < CONFIG.sevenHitRatioInSt
       : Math.random() < CONFIG.sevenHitRatioInNormal
-  );
+  ));
 
   $('spinStatus').textContent = 'SPINNING';
   setHero('NOW LOADING', '', '');
@@ -856,5 +974,6 @@ $('resetButton').addEventListener('click', () => {
 window.addEventListener('beforeunload', saveState);
 populateBgmSelect();
 buildReelStrips();
+ensureDevDock();
 setReelsStatic(['1', '7', '9']);
 render();

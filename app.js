@@ -67,6 +67,7 @@ let busy = false;
 let autoEnabled = false;
 let autoLoopTimer = null;
 // 保留キュー：各要素は { isHit, finalColor, currentColor }
+// 入賞時に最終保留色へ変化させ、そのまま4つの並びで表示する
 let holdQueue = [];
 let soundEnabled = false;
 let audioContext = null;
@@ -117,13 +118,14 @@ function rollStJackpotPayout() {
   return CONFIG.stJackpotBalls;
 }
 
+// 入賞時に当選・最終保留色を抽選し、即座にその色で保留を点灯させる
 function createHoldEntry() {
   const isHit = hitRoll();
   const finalColor = rollFinalHoldColor(isHit);
   return {
     isHit,
     finalColor,
-    currentColor: 'normal'
+    currentColor: finalColor
   };
 }
 
@@ -277,7 +279,7 @@ function createHoldLampElement(entry, isReading) {
     lamp.className = 'hold-lamp empty';
     return lamp;
   }
-  const color = entry.currentColor || 'normal';
+  const color = entry.currentColor || entry.finalColor || 'normal';
   lamp.className = `hold-lamp active color-${color}${isReading ? ' reading' : ''}`;
 
   const src = CONFIG.holdImages[color] || CONFIG.holdImages.normal;
@@ -373,11 +375,21 @@ function hitRoll() {
   return Math.random() < 1 / CONFIG.normalHitDenominator;
 }
 
+// 従来のパチンコのように、保留を1つずつキューの末尾に追加（入賞）
+function enqueueHold() {
+  if (holdQueue.length >= CONFIG.maxHold) return false;
+  if (state.mode === 'normal') {
+    if (state.balls < CONFIG.costPerSpin) return false;
+    state.balls -= CONFIG.costPerSpin;
+  }
+  holdQueue.push(createHoldEntry());
+  renderHoldLamps();
+  return true;
+}
+
 function fillHoldFromAuto() {
   while (holdQueue.length < CONFIG.maxHold) {
-    if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) break;
-    if (state.mode === 'normal') state.balls -= CONFIG.costPerSpin;
-    holdQueue.push(createHoldEntry());
+    if (!enqueueHold()) break;
   }
 }
 
@@ -461,7 +473,17 @@ function jackpot(hitSym = '7') {
 }
 
 async function spin(fromAuto = false) {
-  if (busy) return;
+  // 回転中にSTARTボタンを押した場合は、従来のパチンコと同じく保留を1つ貯める（最大4つ）
+  if (busy) {
+    if (!fromAuto && holdQueue.length < CONFIG.maxHold) {
+      if (enqueueHold()) {
+        saveState();
+        render();
+      }
+    }
+    return;
+  }
+
   let currentHold = null;
 
   if (state.mode === 'normal') {
@@ -486,8 +508,7 @@ async function spin(fromAuto = false) {
   busy = true;
   state.totalSpins += 1;
 
-  // 該当の保留を最終保留色へ変化させる
-  currentHold.currentColor = currentHold.finalColor;
+  // 入賞時に決まった色・当落をそのまま消化する
   const isHit = currentHold.isHit;
 
   // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
@@ -566,7 +587,7 @@ async function spin(fromAuto = false) {
     }
   }
 
-  // 消化した先頭の保留を削除
+  // 消化した先頭の保留を削除（残りの保留が左へ詰まる）
   if (holdQueue.length > 0) holdQueue.shift();
 
   $('hero').classList.remove('flash');
@@ -574,7 +595,13 @@ async function spin(fromAuto = false) {
   if (autoEnabled) fillHoldFromAuto();
   saveState();
   render();
-  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
+
+  // 手動で保留が貯まっている場合は、従来のパチンコのように続けて次回転を消化する
+  if (!autoEnabled && holdQueue.length > 0) {
+    setTimeout(() => {
+      if (!busy && holdQueue.length > 0) spin(false);
+    }, 320);
+  } else if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
     stopAuto();
   }
 }

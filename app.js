@@ -70,7 +70,7 @@ const CONFIG = {
   rushAutoBgmIndex: 2, // ST突入時に自動で切り替わる曲（好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)）
   bgmVolume: 0.35,
   // 7揃いリーチ後に再生する演出動画（GitHubのルートに同じファイル名で置くだけで再生されます）
-  sevenReachVideoSrc: './seven_reach.mov',
+  sevenReachVideoSrc: './seven_reach.mp4',
   sevenReachCutinText: '7揃い確定演出!!',
   // 開発者用モード設定
   devPasscode: '1432',

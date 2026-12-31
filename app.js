@@ -73,8 +73,9 @@ const CONFIG = {
   sevenReachVideoSrc: './seven_reach.mov',
   sevenReachCutinText: '7揃い確定演出!!',
   // 開発者用モード設定
-  devPasscode: '7777',
-  devSevenHoldDelay: 3 // 3保留後（現在の保留を消化したあと3つ目、または保留キューの3番目）に7揃いを発生
+  devPasscode: '1432',
+  devSevenHoldDelay: 3, // 3保留後に7揃いを発生
+  normalHitPromoteToSevenRate: 0.05 // 通常図柄揃い後に7揃いへ昇格する確率（5%）
 };
 
 const SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -190,17 +191,16 @@ function rollStJackpotPayout() {
 
 
 let devModeUnlocked = false;
-let devQueuedSevenIndex = -1; // holdQueue 内の予約インデックス（0始まり：2で3保留目）
-let devPendingSevenAfterQueue = 0; // キューが空になったあとの追加待機カウント
 
-function createHoldEntry(forceSevenHit = false) {
-  const isHit = forceSevenHit ? true : hitRoll();
-  const finalColor = forceSevenHit ? 'gold' : rollFinalHoldColor(isHit);
+function createHoldEntry(forceSevenHit = false, forcePromoteNormalHit = false) {
+  const isHit = (forceSevenHit || forcePromoteNormalHit) ? true : hitRoll();
+  const finalColor = (forceSevenHit || forcePromoteNormalHit) ? 'gold' : rollFinalHoldColor(isHit);
   return {
     isHit,
     finalColor,
     currentColor: finalColor,
-    forceSevenHit: Boolean(forceSevenHit)
+    forceSevenHit: Boolean(forceSevenHit),
+    forcePromoteNormalHit: Boolean(forcePromoteNormalHit)
   };
 }
 
@@ -209,29 +209,34 @@ function setDevStatus(text) {
   if (el) el.textContent = text;
 }
 
-function reserveSevenInThreeHolds() {
-  // 現在の保留を1つ目として数え、3保留目（インデックス2）を7揃い確定にする
-  const targetIdx = CONFIG.devSevenHoldDelay - 1; // 2
+function reserveHoldAction(mode) {
+  const targetIdx = CONFIG.devSevenHoldDelay - 1; // 2（3保留目）
 
-  // 足りない分の保留を補充（通常時は玉消費なしで演出確認用として確保）
   while (holdQueue.length <= targetIdx) {
-    holdQueue.push(createHoldEntry(false));
+    holdQueue.push(createHoldEntry(false, false));
   }
 
-  // 既存の予約があればクリア
   holdQueue.forEach((entry) => {
     entry.forceSevenHit = false;
+    entry.forcePromoteNormalHit = false;
   });
 
-  holdQueue[targetIdx].isHit = true;
-  holdQueue[targetIdx].forceSevenHit = true;
-  holdQueue[targetIdx].finalColor = 'gold';
-  holdQueue[targetIdx].currentColor = 'gold';
-  devQueuedSevenIndex = targetIdx;
-  devPendingSevenAfterQueue = 0;
+  const target = holdQueue[targetIdx];
+  target.isHit = true;
+  target.finalColor = 'gold';
+  target.currentColor = 'gold';
 
-  renderHoldLamps();
-  setDevStatus(`予約完了：${CONFIG.devSevenHoldDelay}保留目で7揃い確定（保留ランプ金）`);
+  if (mode === 'promote') {
+    target.forceSevenHit = false;
+    target.forcePromoteNormalHit = true;
+    renderHoldLamps();
+    setDevStatus(`予約完了：${CONFIG.devSevenHoldDelay}保留後、通常図柄揃いからの図柄昇格`);
+  } else {
+    target.forceSevenHit = true;
+    target.forcePromoteNormalHit = false;
+    renderHoldLamps();
+    setDevStatus(`予約完了：${CONFIG.devSevenHoldDelay}保留目で7揃い確定`);
+  }
 }
 
 function ensureDevDock() {
@@ -242,7 +247,7 @@ function ensureDevDock() {
   dock.className = 'dev-dock';
   dock.style.cssText = [
     'margin:14px auto 24px',
-    'max-width:680px',
+    'max-width:740px',
     'padding:10px 14px',
     'border-radius:12px',
     'border:1px solid rgba(255,255,255,0.16)',
@@ -278,24 +283,33 @@ function ensureDevDock() {
         disabled
         style="padding:6px 12px;border-radius:8px;border:1px solid rgba(255,82,82,0.5);background:rgba(255,82,82,0.18);color:#ff8a80;font-weight:700;cursor:pointer;opacity:0.5;"
       >3保留後 7揃い予約</button>
+      <button
+        id="devPromote3HoldButton"
+        type="button"
+        disabled
+        style="padding:6px 12px;border-radius:8px;border:1px solid rgba(125,234,255,0.55);background:rgba(125,234,255,0.16);color:#7deaff;font-weight:700;cursor:pointer;opacity:0.5;"
+      >3保留後、通常図柄揃いからの図柄昇格</button>
     </div>
-    <span id="devStatusText" style="color:#9fb0d8;">パスコード未入力（初期: 7777）</span>
+    <span id="devStatusText" style="color:#9fb0d8;"></span>
   `;
 
   document.body.appendChild(dock);
 
   const unlockBtn = $('devUnlockButton');
   const inputEl = $('devPasscodeInput');
-  const triggerBtn = $('devSeven3HoldButton');
+  const sevenBtn = $('devSeven3HoldButton');
+  const promoteBtn = $('devPromote3HoldButton');
 
   const tryUnlock = () => {
     const val = (inputEl?.value || '').trim();
     if (val === CONFIG.devPasscode) {
       devModeUnlocked = true;
-      if (triggerBtn) {
-        triggerBtn.disabled = false;
-        triggerBtn.style.opacity = '1';
-      }
+      [sevenBtn, promoteBtn].forEach((btn) => {
+        if (btn) {
+          btn.disabled = false;
+          btn.style.opacity = '1';
+        }
+      });
       setDevStatus('開発者モード解除済み');
     } else {
       setDevStatus('パスコードが違います');
@@ -306,9 +320,13 @@ function ensureDevDock() {
   inputEl?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') tryUnlock();
   });
-  triggerBtn?.addEventListener('click', () => {
+  sevenBtn?.addEventListener('click', () => {
     if (!devModeUnlocked) return;
-    reserveSevenInThreeHolds();
+    reserveHoldAction('seven');
+  });
+  promoteBtn?.addEventListener('click', () => {
+    if (!devModeUnlocked) return;
+    reserveHoldAction('promote');
   });
 }
 
@@ -795,11 +813,12 @@ async function spin(fromAuto = false) {
 
   // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
   // ハズレ時は7リーチを絶対に発生させない
-  const isSevenHit = Boolean(currentHold.forceSevenHit) || (isHit && (
+  const forcePromote = Boolean(currentHold.forcePromoteNormalHit);
+  const isSevenHit = !forcePromote && (Boolean(currentHold.forceSevenHit) || (isHit && (
     state.mode === 'st'
       ? Math.random() < CONFIG.sevenHitRatioInSt
       : Math.random() < CONFIG.sevenHitRatioInNormal
-  ));
+  )));
 
   $('spinStatus').textContent = 'SPINNING';
   setHero('NOW LOADING', '', '');
@@ -853,7 +872,25 @@ async function spin(fromAuto = false) {
 
   // 中央停止
   if (isHit) {
-    jackpot(leftSym, leftSym === '7');
+    if (leftSym === '7') {
+      jackpot('7', true);
+    } else {
+      setReelValue(1, leftSym);
+      setReelReach(0, false);
+      setReelReach(2, false);
+      setHero('JACKPOT', '大当たり！', '', true);
+      $('spinStatus').textContent = 'JACKPOT';
+      await wait(fromAuto ? 520 : 850);
+
+      const shouldPromote = forcePromote || (Math.random() < CONFIG.normalHitPromoteToSevenRate);
+      if (shouldPromote) {
+        await playSevenReachVideo();
+        setReelsStatic(['7', '7', '7']);
+        jackpot('7', true);
+      } else {
+        jackpot(leftSym, false);
+      }
+    }
   } else {
     let centerSym = randomSymbol(SYMBOLS);
     if (isReach && centerSym === leftSym) {

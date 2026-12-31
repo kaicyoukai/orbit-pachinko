@@ -1,6 +1,6 @@
 'use strict';
 
-// ORBIT PACHINKO prototype. Demo-only RNG; never use for real-money play.
+// SCUELOAD prototype. Demo-only RNG; never use for real-money play.
 const CONFIG = {
   startingBalls: 5000,
   costPerSpin: 12,
@@ -12,7 +12,7 @@ const CONFIG = {
   jackpotBalls: 1500,
   stJackpotBalls: 1500,
   maxHold: 4,
-  storageKey: 'orbit-pachinko-prototype-v2'
+  storageKey: 'scueload-prototype-v1'
 };
 const SYMBOLS = ['7', '★', '✦', '♛', '◆', '☾', '♥'];
 const $ = (id) => document.getElementById(id);
@@ -32,7 +32,7 @@ function freshState() {
     mode: 'normal',
     stRemaining: 0,
     history: [],
-    lastMessage: 'STARTまたはオートでゲーム開始'
+    lastMessage: ''
   };
 }
 function loadState() {
@@ -48,7 +48,7 @@ function loadState() {
       mode: parsed.mode === 'st' ? 'st' : 'normal',
       stRemaining: Number.isFinite(parsed.stRemaining) && parsed.stRemaining >= 0 ? parsed.stRemaining : 0,
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
-      lastMessage: typeof parsed.lastMessage === 'string' ? parsed.lastMessage : 'STARTまたはオートでゲーム開始'
+      lastMessage: ''
     };
   } catch (error) {
     console.warn('保存データを読み込めません。初期状態で起動します。', error);
@@ -92,7 +92,7 @@ function render() {
   $('jackpots').textContent = formatNumber(state.jackpots);
   $('stateText').textContent = state.mode === 'st' ? `ST ${state.stRemaining}回` : '通常';
   $('modePill').textContent = state.mode === 'st' ? `ST 残り${state.stRemaining}回` : '通常時';
-  $('heroMessage').textContent = state.lastMessage;
+  $('heroMessage').textContent = '';
   $('spinButton').disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdCount === 0);
   $('spinButton').querySelector('small').textContent =
     state.mode === 'st' ? 'ST中・玉消費なし' : `${CONFIG.costPerSpin}玉消費 / 1回転（約${Math.floor(250 / CONFIG.costPerSpin)}回/250玉）`;
@@ -202,7 +202,7 @@ function jackpot() {
     ? (state.mode === 'st' ? '初当たり！ ST突入！' : '初当たり！ 通常に戻ります')
     : 'ST中大当たり！ ST継続！';
   addHistory(`${message} / +${formatNumber(payout)}玉`);
-  setHero('JACKPOT', '大当たり！', message, true);
+  setHero('JACKPOT', '大当たり！', '', true);
   $('spinStatus').textContent = 'JACKPOT';
   setReels(['7', '7', '7'], false, false);
   playTone(660, .2, 'triangle');
@@ -217,7 +217,7 @@ async function spin(fromAuto = false) {
     } else if (state.balls >= CONFIG.costPerSpin) {
       state.balls -= CONFIG.costPerSpin;
     } else {
-      setHero('NO BALLS', '玉が足りません', 'データ初期化で初期玉に戻せます');
+      setHero('NO BALLS', '', '');
       stopAuto();
       render();
       return;
@@ -230,7 +230,7 @@ async function spin(fromAuto = false) {
   state.totalSpins += 1;
   const isHit = hitRoll();
   $('spinStatus').textContent = 'SPINNING';
-  setHero('NOW LOADING', '図柄変動中…', state.mode === 'st' ? 'ST中のチャンス！' : 'オート入賞消化中');
+  setHero('NOW LOADING', '', '');
   setReels([randomSymbol(), randomSymbol(), randomSymbol()], true, false);
   playTone(220, .07, 'square');
   render();
@@ -244,20 +244,20 @@ async function spin(fromAuto = false) {
     if (nearMiss) {
       const sym = randomSymbol();
       setReels([sym, randomSymbol(), sym], false, true);
-      setHero('CHANCE', 'リーチ！', '中央図柄に注目！');
+      setHero('CHANCE', 'リーチ！', '');
       $('spinStatus').textContent = 'REACH';
       playTone(520, .14, 'sawtooth');
       await new Promise(resolve => setTimeout(resolve, 260));
       setReels([sym, randomSymbol(), sym], false, false);
     } else {
       setReels([randomSymbol(), randomSymbol(), randomSymbol()], false, false);
-      setHero('NORMAL', '星屑が流れる…', '次のチャンスを待とう');
+      setHero('NORMAL', '', '');
       $('spinStatus').textContent = 'MISS';
     }
     if (state.mode === 'st' && state.stRemaining <= 0) {
       state.mode = 'normal';
       state.stRemaining = 0;
-      setHero('ST END', 'ST終了', '通常時に戻りました');
+      setHero('ST END', 'ST終了', '');
     }
   }
 
@@ -287,7 +287,7 @@ $('resetButton').addEventListener('click', () => {
   state = freshState();
   saveState();
   setReels(['7', '★', '7']);
-  setHero('THE JOURNEY BEGINS', '星のかけらを<br>集めよう', 'STARTまたはオートでゲーム開始');
+  setHero('THE JOURNEY BEGINS', '', '');
   $('spinStatus').textContent = 'READY';
   render();
 });

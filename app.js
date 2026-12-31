@@ -17,7 +17,29 @@ const CONFIG = {
   storageKey: 'scueload-prototype-v1',
   symbolBasePath: './',
   symbolExt: '.png',
-  // 通常時BGMリスト（GitHubのルートに同じファイル名で置くだけで再生されます）
+  // 保留画像（GitHubのルートに同じファイル名で置くだけで反映されます）
+  holdImages: {
+    normal: './hold_normal.png',
+    green: './hold_green.png',
+    red: './hold_red.png',
+    gold: './hold_gold.png'
+  },
+  // 保留変化の占有率
+  // 大当たり時：金10% / 赤30% / 緑45% / 変化なし(ノーマル)15%
+  holdRatesHit: {
+    gold: 0.10,
+    red: 0.30,
+    green: 0.45,
+    normal: 0.15
+  },
+  // ハズレ時：変化なし(ノーマル)98.316% / 緑1.378% / 赤0.306% / 金0%
+  holdRatesMiss: {
+    gold: 0.00,
+    red: 0.00306,
+    green: 0.01378,
+    normal: 0.98316
+  },
+  // 通常時BGMリスト
   normalBgmList: [
     {
       name: '好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)',
@@ -39,7 +61,8 @@ let state = loadState();
 let busy = false;
 let autoEnabled = false;
 let autoLoopTimer = null;
-let holdCount = 0;
+// 保留キュー：各要素は { isHit, finalColor, currentColor }
+let holdQueue = [];
 let soundEnabled = false;
 let audioContext = null;
 
@@ -71,6 +94,25 @@ function updateNormalBgm() {
   bgmAudio.play().catch((err) => {
     console.warn('BGMを再生できません（ファイル未配置またはブラウザ制限）。', err);
   });
+}
+
+function rollFinalHoldColor(isHit) {
+  const rates = isHit ? CONFIG.holdRatesHit : CONFIG.holdRatesMiss;
+  const r = Math.random();
+  if (r < rates.gold) return 'gold';
+  if (r < rates.gold + rates.red) return 'red';
+  if (r < rates.gold + rates.red + rates.green) return 'green';
+  return 'normal';
+}
+
+function createHoldEntry() {
+  const isHit = hitRoll();
+  const finalColor = rollFinalHoldColor(isHit);
+  return {
+    isHit,
+    finalColor,
+    currentColor: 'normal'
+  };
 }
 
 function symbolSrc(sym) {
@@ -212,19 +254,46 @@ function ensureHoldBar() {
   bar.className = 'hold-bar';
   bar.innerHTML = `
     <span class="hold-label">保留</span>
-    <div class="hold-lamps" id="holdLamps">
-      ${Array.from({ length: CONFIG.maxHold }, (_, i) => `<i class="hold-lamp" data-idx="${i}"></i>`).join('')}
-    </div>
+    <div class="hold-lamps" id="holdLamps"></div>
   `;
   lcd.appendChild(bar);
 }
 
+function createHoldLampElement(entry, isReading) {
+  const lamp = document.createElement('i');
+  if (!entry) {
+    lamp.className = 'hold-lamp empty';
+    return lamp;
+  }
+  const color = entry.currentColor || 'normal';
+  lamp.className = `hold-lamp active color-${color}${isReading ? ' reading' : ''}`;
+
+  const src = CONFIG.holdImages[color] || CONFIG.holdImages.normal;
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = `保留(${color})`;
+  img.className = 'hold-lamp-img';
+  img.loading = 'eager';
+  img.decoding = 'async';
+  img.addEventListener('error', () => {
+    const dot = document.createElement('span');
+    dot.className = 'hold-lamp-dot';
+    img.replaceWith(dot);
+  }, { once: true });
+
+  lamp.appendChild(img);
+  return lamp;
+}
+
 function renderHoldLamps() {
   ensureHoldBar();
-  document.querySelectorAll('#holdLamps .hold-lamp').forEach((lamp, idx) => {
-    lamp.classList.toggle('active', idx < holdCount);
-    lamp.classList.toggle('reading', idx === 0 && busy);
-  });
+  const container = $('holdLamps');
+  if (!container) return;
+  container.innerHTML = '';
+  for (let i = 0; i < CONFIG.maxHold; i += 1) {
+    const entry = holdQueue[i] || null;
+    container.appendChild(createHoldLampElement(entry, i === 0 && busy && !!entry));
+  }
 }
 
 function render() {
@@ -234,7 +303,7 @@ function render() {
   $('stateText').textContent = state.mode === 'st' ? `ST ${state.stRemaining}回` : '通常';
   $('modePill').textContent = state.mode === 'st' ? `ST 残り${state.stRemaining}回` : '通常時';
   $('heroMessage').textContent = '';
-  $('spinButton').disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdCount === 0);
+  $('spinButton').disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0);
   $('spinButton').querySelector('small').textContent =
     state.mode === 'st' ? 'ST中・玉消費なし' : `${CONFIG.costPerSpin}玉消費 / 1回転（約${Math.floor(250 / CONFIG.costPerSpin)}回/250玉）`;
   $('history').innerHTML = '';
@@ -293,10 +362,10 @@ function hitRoll() {
 }
 
 function fillHoldFromAuto() {
-  while (holdCount < CONFIG.maxHold) {
+  while (holdQueue.length < CONFIG.maxHold) {
     if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) break;
     if (state.mode === 'normal') state.balls -= CONFIG.costPerSpin;
-    holdCount += 1;
+    holdQueue.push(createHoldEntry());
   }
 }
 
@@ -316,7 +385,7 @@ function scheduleAuto() {
     if (!autoEnabled) return;
     if (!busy) {
       fillHoldFromAuto();
-      if (holdCount > 0 || state.mode === 'st') {
+      if (holdQueue.length > 0 || state.mode === 'st') {
         await spin(true);
       } else if (state.balls < CONFIG.costPerSpin) {
         stopAuto();
@@ -371,11 +440,15 @@ function jackpot(hitSym = '7') {
 
 async function spin(fromAuto = false) {
   if (busy) return;
+  let currentHold = null;
+
   if (state.mode === 'normal') {
-    if (holdCount > 0) {
-      holdCount -= 1;
+    if (holdQueue.length > 0) {
+      currentHold = holdQueue[0];
     } else if (state.balls >= CONFIG.costPerSpin) {
       state.balls -= CONFIG.costPerSpin;
+      currentHold = createHoldEntry();
+      holdQueue.unshift(currentHold);
     } else {
       setHero('NO BALLS', '', '');
       stopAuto();
@@ -384,11 +457,16 @@ async function spin(fromAuto = false) {
     }
   } else {
     state.stRemaining -= 1;
+    currentHold = holdQueue.length > 0 ? holdQueue[0] : createHoldEntry();
+    if (holdQueue.length === 0) holdQueue.unshift(currentHold);
   }
 
   busy = true;
   state.totalSpins += 1;
-  const isHit = hitRoll();
+
+  // 該当の保留を最終保留色へ変化させる
+  currentHold.currentColor = currentHold.finalColor;
+  const isHit = currentHold.isHit;
 
   // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
   // ハズレ時は7リーチを絶対に発生させない
@@ -424,7 +502,6 @@ async function spin(fromAuto = false) {
     isReach = true;
     rightSym = leftSym;
   } else {
-    // ハズレ時のリーチは「左が7以外のときのみ」許可し、7リーチは絶対に出さない
     const canNormalReach = leftSym !== '7' && Math.random() < (state.mode === 'st' ? 0.24 : 0.16);
     isReach = canNormalReach;
     if (isReach) {
@@ -467,12 +544,15 @@ async function spin(fromAuto = false) {
     }
   }
 
+  // 消化した先頭の保留を削除
+  if (holdQueue.length > 0) holdQueue.shift();
+
   $('hero').classList.remove('flash');
   busy = false;
   if (autoEnabled) fillHoldFromAuto();
   saveState();
   render();
-  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdCount === 0) {
+  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
     stopAuto();
   }
 }
@@ -500,7 +580,7 @@ $('resetButton').addEventListener('click', () => {
   const ok = window.confirm('持ち玉・回転数・大当たり履歴を初期化します。よろしいですか？');
   if (!ok) return;
   stopAuto();
-  holdCount = 0;
+  holdQueue = [];
   state = freshState();
   selectedBgmIndex = 0;
   saveState();

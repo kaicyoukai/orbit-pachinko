@@ -110,7 +110,7 @@ body{margin:0;background:radial-gradient(ellipse at 50% -15%,#2b3766 0,#090d1a 5
   text-shadow:0 0 16px #7deaff,0 4px 12px #000;
 }
 
-/* 保留ランプは液晶下部に小さく浮かせる */
+/* 保留ランプ（画像対応＋フォールバック色） */
 .hold-bar{
   position:relative;
   z-index:1;
@@ -124,10 +124,47 @@ body{margin:0;background:radial-gradient(ellipse at 50% -15%,#2b3766 0,#090d1a 5
   border:none;
 }
 .hold-label{display:none}
-.hold-lamps{display:flex;gap:7px}
-.hold-lamp{width:10px;height:10px;border-radius:50%;background:#ffffff33;border:1px solid #ffffff88;box-shadow:0 0 6px #000}
-.hold-lamp.active{background:var(--gold);border-color:#fff3c4;box-shadow:0 0 10px #ffd77a}
-.hold-lamp.reading{background:var(--pink);border-color:#ffd6e8;box-shadow:0 0 12px #ff80b5}
+.hold-lamps{display:flex;gap:8px;align-items:center;min-height:26px}
+.hold-lamp{
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  position:relative;
+  transition:transform .18s,filter .18s;
+}
+.hold-lamp.empty{
+  width:10px;
+  height:10px;
+  background:#ffffff33;
+  border:1px solid #ffffff88;
+  box-shadow:0 0 6px #000;
+}
+.hold-lamp.active{
+  transform:scale(1.02);
+}
+.hold-lamp.reading{
+  transform:scale(1.22);
+  filter:drop-shadow(0 0 8px #ffffffcc);
+}
+.hold-lamp-img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+}
+.hold-lamp-dot{
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  display:block;
+  border:1px solid #ffffffbb;
+}
+.hold-lamp.color-normal .hold-lamp-dot{background:#d9e4ff;box-shadow:0 0 6px #a8c2ff}
+.hold-lamp.color-green .hold-lamp-dot{background:#3dff8b;box-shadow:0 0 10px #3dff8b}
+.hold-lamp.color-red .hold-lamp-dot{background:#ff3b5c;box-shadow:0 0 12px #ff3b5c}
+.hold-lamp.color-gold .hold-lamp-dot{background:linear-gradient(135deg,#fff3a1,#ffb700);box-shadow:0 0 14px #ffd700}
 
 /* 通常時BGM切り替え（液晶枠の右下） */
 .bgm-switch{

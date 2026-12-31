@@ -12,10 +12,15 @@ const CONFIG = {
   jackpotBalls: 1500,
   stJackpotBalls: 1500,
   maxHold: 4,
-  storageKey: 'scueload-prototype-v1'
+  storageKey: 'scueload-prototype-v1',
+  // GitHubのルート（または ./symbols/ に置くなら './symbols/1.png' に変更）
+  symbolBasePath: './',
+  symbolExt: '.png'
 };
-const SYMBOLS = ['7', '★', '✦', '♛', '◆', '☾', '♥'];
+
+const SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const $ = (id) => document.getElementById(id);
+
 let state = loadState();
 let busy = false;
 let autoEnabled = false;
@@ -23,6 +28,101 @@ let autoLoopTimer = null;
 let holdCount = 0;
 let soundEnabled = false;
 let audioContext = null;
+
+function symbolSrc(sym) {
+  return `${CONFIG.symbolBasePath}${sym}${CONFIG.symbolExt}`;
+}
+
+function createSymbolElement(sym, extraClass = '') {
+  const img = document.createElement('img');
+  img.src = symbolSrc(sym);
+  img.alt = `図柄${sym}`;
+  img.className = `reel-img ${extraClass}`.trim();
+  img.loading = 'eager';
+  img.decoding = 'async';
+  img.addEventListener('error', () => {
+    const span = document.createElement('span');
+    span.className = 'symbol-fallback';
+    span.textContent = sym;
+    img.replaceWith(span);
+  }, { once: true });
+  return img;
+}
+
+function buildReelStrips() {
+  const reels = document.querySelectorAll('.reel');
+  reels.forEach((reel, idx) => {
+    reel.innerHTML = '';
+    const strip = document.createElement('div');
+    strip.className = 'reel-strip';
+    strip.style.setProperty('--spin-dur', `${0.28 + idx * 0.05}s`);
+
+    // 縦ループ用に2セット並べる（CSSの translateY(-50%) でシームレス回転）
+    const loopSymbols = [...SYMBOLS, ...SYMBOLS];
+    loopSymbols.forEach((sym) => {
+      const item = document.createElement('div');
+      item.className = 'reel-item';
+      item.appendChild(createSymbolElement(sym));
+      strip.appendChild(item);
+    });
+
+    reel.appendChild(strip);
+  });
+}
+
+function setReelSpinning(reelIndex, spinning) {
+  const reel = document.querySelectorAll('.reel')[reelIndex];
+  if (!reel) return;
+  reel.classList.toggle('spinning', spinning);
+}
+
+function setReelReach(reelIndex, reach) {
+  const reel = document.querySelectorAll('.reel')[reelIndex];
+  if (!reel) return;
+  reel.classList.toggle('reach', reach);
+}
+
+function setReelValue(reelIndex, sym) {
+  const reel = document.querySelectorAll('.reel')[reelIndex];
+  if (!reel) return;
+  reel.classList.remove('spinning');
+  const strip = reel.querySelector('.reel-strip');
+  if (!strip) return;
+  strip.style.transform = 'translateY(0%)';
+  strip.innerHTML = '';
+  const item = document.createElement('div');
+  item.className = 'reel-item';
+  item.appendChild(createSymbolElement(sym));
+  strip.appendChild(item);
+}
+
+function setReelsStatic(values) {
+  values.forEach((sym, i) => {
+    setReelReach(i, false);
+    setReelValue(i, sym);
+  });
+}
+
+function startAllReelsSpin() {
+  const reels = document.querySelectorAll('.reel');
+  reels.forEach((reel, idx) => {
+    reel.classList.remove('reach');
+    reel.innerHTML = '';
+    const strip = document.createElement('div');
+    strip.className = 'reel-strip';
+    strip.style.setProperty('--spin-dur', `${0.26 + idx * 0.04}s`);
+    const rotated = [...SYMBOLS.slice(idx), ...SYMBOLS.slice(0, idx)];
+    const loopSymbols = [...rotated, ...rotated];
+    loopSymbols.forEach((sym) => {
+      const item = document.createElement('div');
+      item.className = 'reel-item';
+      item.appendChild(createSymbolElement(sym));
+      strip.appendChild(item);
+    });
+    reel.appendChild(strip);
+    reel.classList.add('spinning');
+  });
+}
 
 function freshState() {
   return {
@@ -35,6 +135,7 @@ function freshState() {
     lastMessage: ''
   };
 }
+
 function loadState() {
   try {
     const raw = localStorage.getItem(CONFIG.storageKey);
@@ -55,10 +156,12 @@ function loadState() {
     return freshState();
   }
 }
+
 function saveState() {
   try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
   catch (error) { console.warn('このブラウザでは保存できません。ゲーム中のみデータが保持されます。', error); }
 }
+
 function formatNumber(n) { return Math.floor(n).toLocaleString('ja-JP'); }
 
 function ensureHoldBar() {
@@ -107,13 +210,7 @@ function render() {
 }
 
 function randomSymbol() { return SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)]; }
-function setReels(values, spinning = false, reach = false) {
-  document.querySelectorAll('.reel').forEach((reel, i) => {
-    reel.classList.toggle('spinning', spinning);
-    reel.classList.toggle('reach', reach && i === 1);
-    reel.querySelector('.symbol').textContent = values[i] || randomSymbol();
-  });
-}
+
 function setHero(kicker, title, message, flash = false) {
   $('heroKicker').textContent = kicker;
   $('heroTitle').innerHTML = title;
@@ -121,6 +218,7 @@ function setHero(kicker, title, message, flash = false) {
   state.lastMessage = message;
   $('hero').classList.toggle('flash', flash);
 }
+
 function playTone(freq = 440, duration = 0.12, type = 'sine') {
   if (!soundEnabled) return;
   try {
@@ -134,6 +232,7 @@ function playTone(freq = 440, duration = 0.12, type = 'sine') {
     osc.connect(gain); gain.connect(audioContext.destination); osc.start(); osc.stop(audioContext.currentTime + duration);
   } catch (error) { console.warn('音声を再生できません。', error); }
 }
+
 function addHistory(text) { state.history.unshift(`${new Date().toLocaleTimeString('ja-JP')}　${text}`); state.history = state.history.slice(0, 20); }
 function hitRoll() {
   if (state.mode === 'st') return Math.random() < CONFIG.stHitPerSpin;
@@ -173,7 +272,7 @@ function scheduleAuto() {
       }
     }
     scheduleAuto();
-  }, 260);
+  }, 420);
 }
 
 function startAuto() {
@@ -187,7 +286,9 @@ function startAuto() {
   scheduleAuto();
 }
 
-function jackpot() {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function jackpot(hitSym = '7') {
   state.jackpots += 1;
   const payout = state.mode === 'st' ? CONFIG.stJackpotBalls : CONFIG.jackpotBalls;
   state.balls += payout;
@@ -204,7 +305,7 @@ function jackpot() {
   addHistory(`${message} / +${formatNumber(payout)}玉`);
   setHero('JACKPOT', '大当たり！', '', true);
   $('spinStatus').textContent = 'JACKPOT';
-  setReels(['7', '7', '7'], false, false);
+  setReelsStatic([hitSym, hitSym, hitSym]);
   playTone(660, .2, 'triangle');
   setTimeout(() => playTone(880, .3, 'triangle'), 150);
 }
@@ -231,29 +332,51 @@ async function spin(fromAuto = false) {
   const isHit = hitRoll();
   $('spinStatus').textContent = 'SPINNING';
   setHero('NOW LOADING', '', '');
-  setReels([randomSymbol(), randomSymbol(), randomSymbol()], true, false);
+  startAllReelsSpin();
   playTone(220, .07, 'square');
   render();
 
-  await new Promise(resolve => setTimeout(resolve, fromAuto ? 450 : 650));
+  const baseWait = fromAuto ? 520 : 750;
+  await wait(baseWait);
 
-  if (isHit) {
-    jackpot();
+  // 左停止
+  const leftSym = isHit ? '7' : randomSymbol();
+  setReelValue(0, leftSym);
+  playTone(360, .06, 'sine');
+  await wait(fromAuto ? 260 : 380);
+
+  // 右停止
+  const isReach = isHit || Math.random() < (state.mode === 'st' ? .28 : .18);
+  const rightSym = isReach ? leftSym : randomSymbol();
+  setReelValue(2, rightSym);
+  playTone(420, .06, 'sine');
+
+  if (isReach) {
+    setReelReach(0, true);
+    setReelReach(2, true);
+    setHero('CHANCE', 'リーチ！', '');
+    $('spinStatus').textContent = 'REACH';
+    playTone(540, .16, 'sawtooth');
+    await wait(fromAuto ? 620 : 950);
   } else {
-    const nearMiss = Math.random() < (state.mode === 'st' ? .24 : .14);
-    if (nearMiss) {
-      const sym = randomSymbol();
-      setReels([sym, randomSymbol(), sym], false, true);
-      setHero('CHANCE', 'リーチ！', '');
-      $('spinStatus').textContent = 'REACH';
-      playTone(520, .14, 'sawtooth');
-      await new Promise(resolve => setTimeout(resolve, 260));
-      setReels([sym, randomSymbol(), sym], false, false);
-    } else {
-      setReels([randomSymbol(), randomSymbol(), randomSymbol()], false, false);
-      setHero('NORMAL', '', '');
-      $('spinStatus').textContent = 'MISS';
+    await wait(fromAuto ? 240 : 340);
+  }
+
+  // 中央停止
+  if (isHit) {
+    jackpot(leftSym);
+  } else {
+    let centerSym = randomSymbol();
+    if (isReach && centerSym === leftSym) {
+      centerSym = SYMBOLS[(SYMBOLS.indexOf(leftSym) + 1) % SYMBOLS.length];
     }
+    setReelValue(1, centerSym);
+    setReelReach(0, false);
+    setReelReach(2, false);
+    setHero('NORMAL', '', '');
+    $('spinStatus').textContent = 'MISS';
+    playTone(300, .08, 'sine');
+
     if (state.mode === 'st' && state.stRemaining <= 0) {
       state.mode = 'normal';
       state.stRemaining = 0;
@@ -286,10 +409,12 @@ $('resetButton').addEventListener('click', () => {
   holdCount = 0;
   state = freshState();
   saveState();
-  setReels(['7', '★', '7']);
+  setReelsStatic(['1', '7', '9']);
   setHero('THE JOURNEY BEGINS', '', '');
   $('spinStatus').textContent = 'READY';
   render();
 });
 window.addEventListener('beforeunload', saveState);
+buildReelStrips();
+setReelsStatic(['1', '7', '9']);
 render();

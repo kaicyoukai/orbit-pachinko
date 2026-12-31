@@ -694,27 +694,19 @@ function unlockSevenReachAudio() {
     if (sevenReachAudio.src !== resolved) {
       sevenReachAudio.src = CONFIG.sevenReachAudioSrc;
     }
-    sevenReachAudio.muted = true;
-    sevenReachAudio.currentTime = 0;
-    const p = sevenReachAudio.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        sevenReachAudio.pause();
-        sevenReachAudio.currentTime = 0;
-        sevenReachAudio.muted = false;
-        sevenReachAudioUnlocked = true;
-      }).catch(() => {
-        sevenReachAudio.muted = false;
-      });
-    }
+    sevenReachAudio.muted = false;
+    sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
+    sevenReachAudio.load();
+    sevenReachAudioUnlocked = true;
   } catch (err) {
-    console.warn('昇格音声の事前アンロックに失敗しました。', err);
+    console.warn('昇格音声の事前読み込みに失敗しました。', err);
   }
 }
 
 function syncActiveSevenReachAudio() {
+  const overlay = $('sevenReachOverlay');
   const video = $('sevenReachVideo');
-  if (!video || !video.parentElement || video.parentElement.classList.contains('hidden')) return;
+  if (!overlay || !video || overlay.classList.contains('hidden') || overlay.style.display === 'none') return;
   if (!soundEnabled) {
     sevenReachAudio.pause();
     video.muted = true;

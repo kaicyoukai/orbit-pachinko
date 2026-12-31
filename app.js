@@ -63,7 +63,7 @@ const CONFIG = {
     },
     {
       name: 'アウトサイダー',
-      src: './bgm_outsider.wav',
+      src: './bgm_outsider.mp3',
       unlockOnRush: true
     }
   ],

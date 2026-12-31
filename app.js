@@ -6,6 +6,9 @@ const CONFIG = {
   costPerSpin: 12,
   normalHitDenominator: 199,
   stEntryRate: 0.5,
+  // 従来のパチンコ風に7リーチ（＝確定大当たり＋ST確定）をレア化
+  sevenHitRatioInNormal: 0.25, // 通常時大当たりのうち25%が7揃い（ST確定）
+  sevenHitRatioInSt: 0.35,     // ST中大当たりのうち35%が7揃い
   stSpins: 100,
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   jackpotBalls: 1500,
@@ -17,6 +20,7 @@ const CONFIG = {
 };
 
 const SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const NON_SEVEN_SYMBOLS = ['1', '2', '3', '4', '5', '6', '8', '9'];
 const $ = (id) => document.getElementById(id);
 
 let state = loadState();
@@ -195,7 +199,9 @@ function render() {
   renderHoldLamps();
 }
 
-function randomSymbol() { return SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)]; }
+function randomSymbol(list = SYMBOLS) {
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 function setHero(kicker, title, message, flash = false) {
   $('heroKicker').textContent = kicker;
@@ -290,17 +296,26 @@ function jackpot(hitSym = '7') {
   const payout = state.mode === 'st' ? CONFIG.stJackpotBalls : CONFIG.jackpotBalls;
   state.balls += payout;
   const enteredFromNormal = state.mode === 'normal';
+
   if (enteredFromNormal) {
-    const entersSt = Math.random() < CONFIG.stEntryRate;
-    if (entersSt) { state.mode = 'st'; state.stRemaining = CONFIG.stSpins; }
+    // 7揃いは確定でST突入、それ以外の図柄は通常ST突入率で抽選
+    const entersSt = hitSym === '7' ? true : (Math.random() < CONFIG.stEntryRate);
+    if (entersSt) {
+      state.mode = 'st';
+      state.stRemaining = CONFIG.stSpins;
+    }
   } else {
     state.stRemaining = CONFIG.stSpins;
   }
+
   const message = enteredFromNormal
-    ? (state.mode === 'st' ? '初当たり！ ST突入！' : '初当たり！ 通常に戻ります')
-    : 'ST中大当たり！ ST継続！';
+    ? (state.mode === 'st'
+        ? (hitSym === '7' ? '7揃い大当たり！ ST確定突入！' : '初当たり！ ST突入！')
+        : '初当たり！ 通常に戻ります')
+    : (hitSym === '7' ? 'ST中 7揃い大当たり！ ST継続！' : 'ST中大当たり！ ST継続！');
+
   addHistory(`${message} / +${formatNumber(payout)}玉`);
-  setHero('JACKPOT', '大当たり！', '', true);
+  setHero('JACKPOT', hitSym === '7' ? '7揃い大当たり！' : '大当たり！', '', true);
   $('spinStatus').textContent = 'JACKPOT';
   setReelsStatic([hitSym, hitSym, hitSym]);
 }
@@ -325,6 +340,15 @@ async function spin(fromAuto = false) {
   busy = true;
   state.totalSpins += 1;
   const isHit = hitRoll();
+
+  // 大当たり時のみ低確率で7リーチ（＝確定7揃い＋ST確定）を抽選
+  // ハズレ時は7リーチを絶対に発生させない
+  const isSevenHit = isHit && (
+    state.mode === 'st'
+      ? Math.random() < CONFIG.sevenHitRatioInSt
+      : Math.random() < CONFIG.sevenHitRatioInNormal
+  );
+
   $('spinStatus').textContent = 'SPINNING';
   setHero('NOW LOADING', '', '');
   startAllReelsSpin();
@@ -333,19 +357,40 @@ async function spin(fromAuto = false) {
   await wait(fromAuto ? 520 : 750);
 
   // 左停止
-  const leftSym = isHit ? '7' : randomSymbol();
+  let leftSym;
+  if (isSevenHit) {
+    leftSym = '7';
+  } else if (isHit) {
+    leftSym = randomSymbol(NON_SEVEN_SYMBOLS);
+  } else {
+    leftSym = randomSymbol(SYMBOLS);
+  }
   setReelValue(0, leftSym);
   await wait(fromAuto ? 280 : 400);
 
   // 右停止
-  const isReach = isHit || Math.random() < (state.mode === 'st' ? .28 : .18);
-  const rightSym = isReach ? leftSym : randomSymbol();
+  let isReach;
+  let rightSym;
+  if (isHit) {
+    isReach = true;
+    rightSym = leftSym;
+  } else {
+    // ハズレ時のリーチは「左が7以外のときのみ」許可し、7リーチは絶対に出さない
+    const canNormalReach = leftSym !== '7' && Math.random() < (state.mode === 'st' ? 0.24 : 0.16);
+    isReach = canNormalReach;
+    if (isReach) {
+      rightSym = leftSym;
+    } else {
+      const otherList = SYMBOLS.filter((s) => s !== leftSym);
+      rightSym = randomSymbol(otherList);
+    }
+  }
   setReelValue(2, rightSym);
 
   if (isReach) {
     setReelReach(0, true);
     setReelReach(2, true);
-    setHero('CHANCE', 'リーチ！', '');
+    setHero(leftSym === '7' ? 'SUPER CHANCE' : 'CHANCE', leftSym === '7' ? '7リーチ！' : 'リーチ！', '');
     $('spinStatus').textContent = 'REACH';
     await wait(fromAuto ? 640 : 980);
   } else {
@@ -356,7 +401,7 @@ async function spin(fromAuto = false) {
   if (isHit) {
     jackpot(leftSym);
   } else {
-    let centerSym = randomSymbol();
+    let centerSym = randomSymbol(SYMBOLS);
     if (isReach && centerSym === leftSym) {
       centerSym = SYMBOLS[(SYMBOLS.indexOf(leftSym) + 1) % SYMBOLS.length];
     }

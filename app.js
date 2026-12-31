@@ -13,6 +13,11 @@ const CONFIG = {
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   jackpotBalls: 1500,
   stJackpotBalls: 1500,
+  // ST中大当たりの出玉振り分け：6000発 3% / 3000発 10% / 1500発 87%
+  stPayoutRates: {
+    balls6000: 0.03,
+    balls3000: 0.10
+  },
   maxHold: 4,
   storageKey: 'scueload-prototype-v1',
   symbolBasePath: './',
@@ -32,12 +37,12 @@ const CONFIG = {
     green: 0.45,
     normal: 0.15
   },
-  // ハズレ時：変化なし(ノーマル)98.316% / 緑1.378% / 赤0.306% / 金0%
+  // ハズレ時：変化なし(ノーマル)99.166% / 緑0.682% / 赤0.152% / 金0%
   holdRatesMiss: {
     gold: 0.00,
-    red: 0.00306,
-    green: 0.01378,
-    normal: 0.98316
+    red: 0.00152,
+    green: 0.00682,
+    normal: 0.99166
   },
   // 通常時BGMリスト
   normalBgmList: [
@@ -103,6 +108,13 @@ function rollFinalHoldColor(isHit) {
   if (r < rates.gold + rates.red) return 'red';
   if (r < rates.gold + rates.red + rates.green) return 'green';
   return 'normal';
+}
+
+function rollStJackpotPayout() {
+  const r = Math.random();
+  if (r < CONFIG.stPayoutRates.balls6000) return 6000;
+  if (r < CONFIG.stPayoutRates.balls6000 + CONFIG.stPayoutRates.balls3000) return 3000;
+  return CONFIG.stJackpotBalls;
 }
 
 function createHoldEntry() {
@@ -411,9 +423,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function jackpot(hitSym = '7') {
   state.jackpots += 1;
-  const payout = state.mode === 'st' ? CONFIG.stJackpotBalls : CONFIG.jackpotBalls;
-  state.balls += payout;
   const enteredFromNormal = state.mode === 'normal';
+  const payout = enteredFromNormal ? CONFIG.jackpotBalls : rollStJackpotPayout();
+  state.balls += payout;
 
   if (enteredFromNormal) {
     // 7揃いは確定でST突入、それ以外の図柄は通常ST突入率で抽選
@@ -426,14 +438,24 @@ function jackpot(hitSym = '7') {
     state.stRemaining = CONFIG.stSpins;
   }
 
+  let bonusLabel = '';
+  if (!enteredFromNormal && payout === 6000) bonusLabel = '6000発！';
+  else if (!enteredFromNormal && payout === 3000) bonusLabel = '3000発！';
+
   const message = enteredFromNormal
     ? (state.mode === 'st'
         ? (hitSym === '7' ? '7揃い大当たり！ ST確定突入！' : '初当たり！ ST突入！')
         : '初当たり！ 通常に戻ります')
-    : (hitSym === '7' ? 'ST中 7揃い大当たり！ ST継続！' : 'ST中大当たり！ ST継続！');
+    : (hitSym === '7'
+        ? `ST中 7揃い大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' ')
+        : `ST中大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' '));
+
+  const heroTitle = !enteredFromNormal && payout >= 3000
+    ? `${formatNumber(payout)}発大当たり！`
+    : (hitSym === '7' ? '7揃い大当たり！' : '大当たり！');
 
   addHistory(`${message} / +${formatNumber(payout)}玉`);
-  setHero('JACKPOT', hitSym === '7' ? '7揃い大当たり！' : '大当たり！', '', true);
+  setHero('JACKPOT', heroTitle, '', true);
   $('spinStatus').textContent = 'JACKPOT';
   setReelsStatic([hitSym, hitSym, hitSym]);
 }

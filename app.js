@@ -91,6 +91,9 @@ const CONFIG = {
   redHoldAudioSrc: './red_hold_audio.mp3',
   goldHoldAudioSrc: './gold_hold_audio.mp3',
   holdAlertAudioVolume: 1.0,
+  // ボタン押下・レバー操作時の共通効果音（GitHubのルートに同じファイル名で置くだけで反映されます）
+  actionSoundSrc: './action_sound.mp3',
+  actionSoundVolume: 1.0,
   // 筐体・ボタン・レバー画像（GitHubのルートに同じファイル名で置くだけで反映されます）
   cabinetImageSrc: './cabinet.png',
   cabinetButtonImageSrc: './cabinet_button.png',
@@ -654,6 +657,27 @@ redHoldAudio.volume = CONFIG.holdAlertAudioVolume;
 const goldHoldAudio = new Audio(CONFIG.goldHoldAudioSrc);
 goldHoldAudio.preload = 'auto';
 goldHoldAudio.volume = CONFIG.holdAlertAudioVolume;
+
+const actionSoundAudio = new Audio(CONFIG.actionSoundSrc);
+actionSoundAudio.preload = 'auto';
+actionSoundAudio.volume = CONFIG.actionSoundVolume;
+
+function playActionSound() {
+  if (!soundEnabled || !CONFIG.actionSoundSrc) return;
+  try {
+    const resolved = new URL(CONFIG.actionSoundSrc, window.location.href).href;
+    if (actionSoundAudio.src !== resolved) {
+      actionSoundAudio.src = CONFIG.actionSoundSrc;
+    }
+    actionSoundAudio.volume = CONFIG.actionSoundVolume;
+    actionSoundAudio.currentTime = 0;
+    actionSoundAudio.play().catch((err) => {
+      console.warn('操作音を再生できません。', err);
+    });
+  } catch (err) {
+    console.warn('操作音の再生処理に失敗しました。', err);
+  }
+}
 
 function playHoldAlertAudio(color) {
   if (!soundEnabled) return;
@@ -1538,6 +1562,7 @@ $('soundButton').addEventListener('click', () => {
     try {
       redHoldAudio.load();
       goldHoldAudio.load();
+      actionSoundAudio.load();
     } catch (_) {}
   }
   updateBgm();
@@ -1779,7 +1804,7 @@ function setupCabinetHardware() {
     btn.addEventListener('click', () => {
       pressStart();
       setTimeout(pressEnd, 140);
-      // 今後の演出追加用にプレースホルダー（回転なし）
+      playActionSound();
     });
     host.appendChild(btn);
   }
@@ -1804,7 +1829,7 @@ function setupCabinetHardware() {
       lever.classList.remove('is-pulled');
       void lever.offsetWidth;
       lever.classList.add('is-pulled');
-      playTone(620, 0.06, 'triangle', 0.05);
+      playActionSound();
       triggerLeverActionCallback();
       setTimeout(() => {
         if (!leverHoldInterval) {

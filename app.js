@@ -75,6 +75,10 @@ const CONFIG = {
   // 昇格演出用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
   sevenReachAudioSrc: './seven_reach_audio.mp3',
   sevenReachAudioVolume: 1.0,
+  // 赤保留・金保留入賞時の先バレ音声（MP3）
+  redHoldAudioSrc: './red_hold_audio.mp3',
+  goldHoldAudioSrc: './gold_hold_audio.mp3',
+  holdAlertAudioVolume: 1.0,
   // 筐体・ボタン・レバー画像（GitHubのルートに同じファイル名で置くだけで反映されます）
   cabinetImageSrc: './cabinet.png',
   cabinetButtonImageSrc: './cabinet_button.png',
@@ -604,14 +608,47 @@ function hitRoll() {
   return Math.random() < 1 / CONFIG.normalHitDenominator;
 }
 
+const redHoldAudio = new Audio(CONFIG.redHoldAudioSrc);
+redHoldAudio.preload = 'auto';
+redHoldAudio.volume = CONFIG.holdAlertAudioVolume;
+
+const goldHoldAudio = new Audio(CONFIG.goldHoldAudioSrc);
+goldHoldAudio.preload = 'auto';
+goldHoldAudio.volume = CONFIG.holdAlertAudioVolume;
+
+function playHoldAlertAudio(color) {
+  if (!soundEnabled) return;
+  const audio = color === 'gold' ? goldHoldAudio : (color === 'red' ? redHoldAudio : null);
+  const src = color === 'gold' ? CONFIG.goldHoldAudioSrc : (color === 'red' ? CONFIG.redHoldAudioSrc : null);
+  if (!audio || !src) return;
+  try {
+    const resolved = new URL(src, window.location.href).href;
+    if (audio.src !== resolved) {
+      audio.src = src;
+    }
+    audio.volume = CONFIG.holdAlertAudioVolume;
+    audio.currentTime = 0;
+    audio.play().catch((err) => {
+      console.warn('保留入賞音を再生できません。', err);
+    });
+  } catch (err) {
+    console.warn('保留入賞音の再生処理に失敗しました。', err);
+  }
+}
+
 function enqueueHold() {
   if (holdQueue.length >= CONFIG.maxHold) return false;
   if (state.mode === 'normal') {
     if (state.balls < CONFIG.costPerSpin) return false;
     state.balls -= CONFIG.costPerSpin;
   }
-  holdQueue.push(createHoldEntry());
+  const entry = createHoldEntry();
+  holdQueue.push(entry);
   renderHoldLamps();
+  const initialColor = entry.currentColor || entry.finalColor;
+  if (initialColor === 'red' || initialColor === 'gold') {
+    playHoldAlertAudio(initialColor);
+  }
   return true;
 }
 
@@ -1124,6 +1161,10 @@ $('soundButton').addEventListener('click', () => {
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
   if (soundEnabled) {
     unlockSevenReachAudio();
+    try {
+      redHoldAudio.load();
+      goldHoldAudio.load();
+    } catch (_) {}
   }
   updateBgm();
   syncActiveSevenReachAudio();

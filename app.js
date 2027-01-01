@@ -1100,8 +1100,8 @@ async function playStEntryVideo() {
   video.pause();
   video.removeAttribute('src');
   video.load();
-  // 1:1動画が上下左右で見切れないよう中央にフィット表示
-  video.style.objectFit = 'contain';
+  // 余白（上下の黒帯）を埋めるため、液晶枠（.cabinet-lcd）全体にフィットさせる
+  video.style.objectFit = 'cover';
   video.style.objectPosition = 'center center';
   video.style.background = '#000';
   video.src = CONFIG.stEntryVideoSrc;

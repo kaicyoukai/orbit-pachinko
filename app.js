@@ -1268,10 +1268,10 @@ function injectCabinetPartsStyles() {
     .cabinet-lcd .reel-row,
     .cabinet-lcd .reel-area {
       position: relative !important;
-      width: 74% !important;
+      width: 72% !important;
       margin: 0 auto !important;
-      left: 7% !important;
-      transform: none !important;
+      left: 0 !important;
+      transform: translateX(2%) !important;
       display: flex !important;
       align-items: center !important;
       justify-content: center !important;
@@ -1295,17 +1295,20 @@ function injectCabinetPartsStyles() {
       z-index: 12 !important;
     }
 
-    /* BGMセレクターは筐体枠と被らず右端も切れないよう液晶内の安全域へ配置 */
+    /* BGMセレクターは筐体枠と被らず全文が読めるよう液晶内の下部中央寄りに配置 */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
       position: absolute !important;
-      right: 14% !important;
-      bottom: 19% !important;
+      left: 50% !important;
+      right: auto !important;
+      bottom: 17% !important;
       z-index: 14 !important;
-      max-width: 50% !important;
-      transform: scale(0.70);
-      transform-origin: right bottom;
+      width: auto !important;
+      max-width: 68% !important;
+      white-space: nowrap !important;
+      transform: translateX(-46%) scale(0.66);
+      transform-origin: center bottom;
     }
 
     /* 7揃い動画オーバーレイも液晶内で前面に出す */

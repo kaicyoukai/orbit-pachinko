@@ -90,7 +90,9 @@ const CONFIG = {
   // 赤保留・金保留入賞時の先バレ音声（MP3）
   redHoldAudioSrc: './red_hold_audio.mp3',
   goldHoldAudioSrc: './gold_hold_audio.mp3',
-  holdAlertAudioVolume: 1.0,
+  holdAlertAudioVolume: 0.22,
+  // 動画外SEの音量倍率（レバー・ボタンの actionSoundVolume 以外へ適用）
+  seVolumeScale: 0.35,
   // ボタン押下・レバー操作時の共通効果音（GitHubのルートに同じファイル名で置くだけで反映されます）
   actionSoundSrc: './action_sound.mp3',
   actionSoundVolume: 1.0,
@@ -640,7 +642,7 @@ function playTone(freq = 440, duration = 0.12, type = 'sine', gainPeak = 0.07) {
       }).catch(() => {});
       return;
     }
-    startToneNode(ctx, freq, duration, type, gainPeak);
+    startToneNode(ctx, freq, duration, type, gainPeak * (CONFIG.seVolumeScale ?? 1.0));
   } catch (error) { console.warn('音声を再生できません。', error); }
 }
 
@@ -652,11 +654,11 @@ function hitRoll() {
 
 const redHoldAudio = new Audio(CONFIG.redHoldAudioSrc);
 redHoldAudio.preload = 'auto';
-redHoldAudio.volume = CONFIG.holdAlertAudioVolume;
+redHoldAudio.volume = CONFIG.holdAlertAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
 
 const goldHoldAudio = new Audio(CONFIG.goldHoldAudioSrc);
 goldHoldAudio.preload = 'auto';
-goldHoldAudio.volume = CONFIG.holdAlertAudioVolume;
+goldHoldAudio.volume = CONFIG.holdAlertAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
 
 const actionSoundAudio = new Audio(CONFIG.actionSoundSrc);
 actionSoundAudio.preload = 'auto';
@@ -689,7 +691,7 @@ function playHoldAlertAudio(color) {
     if (audio.src !== resolved) {
       audio.src = src;
     }
-    audio.volume = CONFIG.holdAlertAudioVolume;
+    audio.volume = CONFIG.holdAlertAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
     audio.currentTime = 0;
     audio.play().catch((err) => {
       console.warn('保留入賞音を再生できません。', err);

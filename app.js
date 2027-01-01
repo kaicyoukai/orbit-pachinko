@@ -74,6 +74,10 @@ const CONFIG = {
   sevenReachVideoSrc: './seven_reach.mp4',
   // レバーを引いた後に再生する演出動画
   leverPullSuccessVideoSrc: './seven_reach_lever_pull.mp4',
+  // ST突入時に再生する1:1動画（GitHubのルートに同じファイル名で置くだけで反映されます）
+  stEntryVideoSrc: './st_entry.mp4',
+  stEntryAudioSrc: '', // 別音声MP3を使う場合のみファイル名を指定（空なら動画音声を再生）
+  stEntryAudioVolume: 1.0,
   // レバーを引いた後動画用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
   leverPullAudioSrc: './seven_reach_lever_pull_audio.mp3',
   leverPullAudioVolume: 1.0,
@@ -1078,6 +1082,94 @@ function playFollowupVideo(src) {
   });
 }
 
+async function playStEntryVideo() {
+  if (!CONFIG.stEntryVideoSrc) return;
+  const overlay = ensureSevenReachOverlay();
+  const video = $('sevenReachVideo');
+  const promptBadge = $('leverPromptBadge');
+  if (!video) return;
+
+  const wasPlayingBgm = !bgmAudio.paused;
+  isSevenReachVideoActive = true;
+  bgmAudio.pause();
+
+  overlay.classList.remove('hidden');
+  overlay.style.display = 'flex';
+  if (promptBadge) promptBadge.style.display = 'none';
+
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  // 1:1動画が上下左右で見切れないよう中央にフィット表示
+  video.style.objectFit = 'contain';
+  video.style.objectPosition = 'center center';
+  video.style.background = '#000';
+  video.src = CONFIG.stEntryVideoSrc;
+  video.muted = !soundEnabled;
+  video.currentTime = 0;
+
+  await new Promise((resolve) => {
+    let finished = false;
+    let stAudio = null;
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      video.removeEventListener('ended', onDone);
+      video.removeEventListener('error', onError);
+      clearTimeout(fallbackTimer);
+      video.pause();
+      if (stAudio) {
+        stAudio.pause();
+        stAudio.currentTime = 0;
+      }
+      // 次の動画用に objectFit を戻す
+      video.style.objectFit = 'cover';
+      resolve();
+    };
+    const onDone = () => cleanup();
+    const onError = () => {
+      console.warn('ST突入動画を再生できません（ファイル未配置または非対応形式）。', video.error);
+      cleanup();
+    };
+    const fallbackTimer = setTimeout(cleanup, 30000);
+
+    video.addEventListener('ended', onDone, { once: true });
+    video.addEventListener('error', onError, { once: true });
+
+    video.play().then(() => {
+      if (finished || !soundEnabled || !CONFIG.stEntryAudioSrc) return;
+      try {
+        stAudio = new Audio(CONFIG.stEntryAudioSrc);
+        stAudio.volume = CONFIG.stEntryAudioVolume;
+        stAudio.currentTime = 0;
+        stAudio.onended = () => {
+          if (finished || !soundEnabled) return;
+          if (!video.ended) {
+            video.muted = false;
+            video.play().catch(() => {});
+          }
+        };
+        stAudio.play().then(() => {
+          if (!finished) video.muted = true;
+        }).catch(() => {
+          if (!finished) video.muted = false;
+        });
+      } catch (_) {
+        video.muted = false;
+      }
+    }).catch(onError);
+  });
+
+  overlay.classList.add('hidden');
+  overlay.style.display = 'none';
+  isSevenReachVideoActive = false;
+  if (wasPlayingBgm && soundEnabled) {
+    bgmAudio.volume = currentBgmVolume;
+    bgmAudio.play().catch(() => {});
+  }
+}
+
 async function playSevenReachVideo(options = {}) {
   const { playFollowup = true } = options;
   const overlay = ensureSevenReachOverlay();
@@ -1351,6 +1443,9 @@ async function spin(fromAuto = false) {
     await wait(fromAuto ? (isSlowAuto ? 760 : 420) : 980);
     if (isHit && leftSym === '7') {
       await playSevenReachVideo({ playFollowup: true });
+      if (state.mode === 'normal') {
+        await playStEntryVideo();
+      }
     }
   } else {
     await wait(fromAuto ? (isSlowAuto ? 310 : 160) : 360);
@@ -1373,6 +1468,9 @@ async function spin(fromAuto = false) {
         const entersRushAfterPromote = state.mode === 'st' || (Math.random() < CONFIG.stEntryRate);
         if (entersRushAfterPromote) {
           await playSevenReachVideo({ playFollowup: true });
+          if (state.mode === 'normal') {
+            await playStEntryVideo();
+          }
           setReelsStatic(['7', '7', '7']);
           state.mode = 'st';
           state.stRemaining = CONFIG.stSpins;
@@ -1387,7 +1485,11 @@ async function spin(fromAuto = false) {
           jackpot(leftSym, false);
         }
       } else {
+        const wasNormalMode = state.mode === 'normal';
         jackpot(leftSym, false);
+        if (wasNormalMode && state.mode === 'st') {
+          await playStEntryVideo();
+        }
       }
     }
   } else {

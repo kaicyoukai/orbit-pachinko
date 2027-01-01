@@ -868,6 +868,8 @@ function ensureSevenReachOverlay() {
       'height:100%',
       'max-height:100%',
       'object-fit:contain',
+      'transform:scale(0.84)',
+      'transform-origin:center center',
       'background:#000'
     ].join(';');
 
@@ -1038,7 +1040,8 @@ function playFollowupVideo(src) {
   });
 }
 
-async function playSevenReachVideo() {
+async function playSevenReachVideo(options = {}) {
+  const { playFollowup = true } = options;
   const overlay = ensureSevenReachOverlay();
   const video = $('sevenReachVideo');
   const promptBadge = $('leverPromptBadge');
@@ -1159,8 +1162,8 @@ async function playSevenReachVideo() {
     }
   });
 
-  // 残り4秒以内にレバーを引いた場合は即座に切り替え、引かずにフル再生しきった場合も後続動画を再生
-  if (CONFIG.leverPullSuccessVideoSrc) {
+  // ラッシュ確定時のみ後続動画（レバーを引いた後の動画）を再生
+  if (playFollowup && CONFIG.leverPullSuccessVideoSrc) {
     await playFollowupVideo(CONFIG.leverPullSuccessVideoSrc);
   }
 
@@ -1303,7 +1306,7 @@ async function spin(fromAuto = false) {
     $('spinStatus').textContent = 'REACH';
     await wait(fromAuto ? (isSlowAuto ? 760 : 420) : 980);
     if (isHit && leftSym === '7') {
-      await playSevenReachVideo();
+      await playSevenReachVideo({ playFollowup: true });
     }
   } else {
     await wait(fromAuto ? (isSlowAuto ? 310 : 160) : 360);
@@ -1323,9 +1326,22 @@ async function spin(fromAuto = false) {
 
       const shouldPromote = forcePromote || (Math.random() < CONFIG.normalHitPromoteToSevenRate);
       if (shouldPromote) {
-        await playSevenReachVideo();
-        setReelsStatic(['7', '7', '7']);
-        jackpot('7', true);
+        const entersRushAfterPromote = state.mode === 'st' || (Math.random() < CONFIG.stEntryRate);
+        if (entersRushAfterPromote) {
+          await playSevenReachVideo({ playFollowup: true });
+          setReelsStatic(['7', '7', '7']);
+          state.mode = 'st';
+          state.stRemaining = CONFIG.stSpins;
+          rushBgmUnlocked = true;
+          state.jackpots += 1;
+          state.balls += CONFIG.sevenJackpotBalls;
+          addHistory(`昇格 7揃い大当たり！ ST確定突入！ / +${formatNumber(CONFIG.sevenJackpotBalls)}玉`);
+          setHero('JACKPOT', '', '', true);
+          $('spinStatus').textContent = 'JACKPOT';
+        } else {
+          // ラッシュに入らない場合は演出なし（通常大当たり扱い）
+          jackpot(leftSym, false);
+        }
       } else {
         jackpot(leftSym, false);
       }

@@ -866,10 +866,11 @@ function ensureSevenReachOverlay() {
     video.style.cssText = [
       'width:100%',
       'height:100%',
+      'max-width:100%',
       'max-height:100%',
       'object-fit:contain',
-      'transform:scale(0.84)',
-      'transform-origin:center center',
+      'display:block',
+      'margin:0 auto',
       'background:#000'
     ].join(';');
 
@@ -1109,10 +1110,6 @@ async function playSevenReachVideo(options = {}) {
           leverPulledInWindow = true;
           cleanup('pulled');
         }
-      } else {
-        // duration未取得時のフォールバック
-        leverPulledInWindow = true;
-        cleanup('pulled');
       }
     };
 
@@ -1162,8 +1159,8 @@ async function playSevenReachVideo(options = {}) {
     }
   });
 
-  // ラッシュ確定時のみ後続動画（レバーを引いた後の動画）を再生
-  if (playFollowup && CONFIG.leverPullSuccessVideoSrc) {
+  // レバーを引いた（outcome === 'pulled'）場合のみ後続動画を再生
+  if (playFollowup && outcome === 'pulled' && CONFIG.leverPullSuccessVideoSrc) {
     await playFollowupVideo(CONFIG.leverPullSuccessVideoSrc);
   }
 
@@ -1456,11 +1453,11 @@ function injectCabinetPartsStyles() {
     .cabinet-lcd {
       position: absolute !important;
       z-index: 5 !important;
-      top: 11.5% !important;
-      left: 13.5% !important;
-      width: 73% !important;
-      height: 56% !important;
-      border-radius: 28% / 16% !important;
+      top: 23.5% !important;
+      left: 24.5% !important;
+      width: 55.5% !important;
+      height: 36.5% !important;
+      border-radius: 14px !important;
       overflow: hidden !important;
       display: flex !important;
       align-items: center !important;

@@ -849,14 +849,19 @@ function ensureSevenReachOverlay() {
     overlay.className = 'seven-reach-overlay hidden';
     overlay.style.cssText = [
       'position:absolute',
-      'inset:0',
+      'top:21.5%',
+      'left:15.5%',
+      'width:70%',
+      'height:52%',
+      'border-radius:24px',
       'z-index:40',
       'display:flex',
       'flex-direction:column',
       'align-items:center',
       'justify-content:center',
-      'background:rgba(4,6,14,0.92)',
-      'overflow:hidden'
+      'background:rgba(4,6,14,0.95)',
+      'overflow:hidden',
+      'box-shadow:0 0 28px rgba(0,0,0,0.85)'
     ].join(';');
 
     const video = document.createElement('video');
@@ -868,7 +873,7 @@ function ensureSevenReachOverlay() {
       'height:100%',
       'max-width:100%',
       'max-height:100%',
-      'object-fit:contain',
+      'object-fit:cover',
       'display:block',
       'margin:0 auto',
       'background:#000'
@@ -1481,43 +1486,53 @@ function injectCabinetPartsStyles() {
       justify-content: center !important;
     }
 
-    /* 上部にはみ出る文字を非表示 */
+    /* 上部にはみ出る文字＆READY表示を非表示 */
     .cabinet-lcd .hero,
     .cabinet-lcd .lcd-header,
     #heroKicker,
     #heroTitle,
-    #heroMessage {
+    #heroMessage,
+    #spinStatus,
+    .spin-status,
+    .status-badge {
       display: none !important;
     }
 
-    /* 保留ランプを窓の下部中央（ボタンの上）に収める */
+    /* 保留ランプを紫線の位置（液晶の最下部・ボタンのすぐ上）へ移動 */
     .cabinet-lcd .hold-bar {
       position: absolute !important;
-      bottom: 4% !important;
-      left: 50% !important;
+      bottom: 1.5% !important;
+      left: 48% !important;
       transform: translateX(-50%) !important;
       z-index: 12 !important;
     }
 
-    /* BGMセレクターは筐体枠と被らず全文が読めるよう液晶内の下部中央寄りに配置 */
+    /* BGMセレクターを緑線の位置（保留ランプの少し上・右側、見切れ許容）へ再配置 */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
       position: absolute !important;
-      left: 50% !important;
-      right: auto !important;
-      bottom: 17% !important;
+      left: auto !important;
+      right: -8% !important;
+      bottom: 14.5% !important;
       z-index: 14 !important;
       width: auto !important;
-      max-width: 68% !important;
+      max-width: 72% !important;
       white-space: nowrap !important;
-      transform: translateX(-46%) scale(0.66);
-      transform-origin: center bottom;
+      transform: scale(0.62);
+      transform-origin: right bottom;
     }
 
-    /* 7揃い動画オーバーレイも液晶内で前面に出す */
+    /* 7揃い動画オーバーレイは赤枠サイズで筐体枠より前面に出す */
     #sevenReachOverlay {
-      z-index: 30 !important;
+      position: fixed !important;
+      top: 21.5% !important;
+      left: 50% !important;
+      width: min(74vw, 440px) !important;
+      height: min(46vh, 420px) !important;
+      transform: translateX(-50%) !important;
+      border-radius: 24px !important;
+      z-index: 40 !important;
     }
 
     /* ボタン・レバー（筐体の前面にピッタリ重ねる） */

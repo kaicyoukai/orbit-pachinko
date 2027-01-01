@@ -87,10 +87,11 @@ const CONFIG = {
   // 開発者用モード設定
   devPasscode: '1432',
   devSevenHoldDelay: 3, // 3保留後に7揃いを発生
-  slowAutoIntervalMs: 2600, // ゆっくりオートの回転間隔(ms)
-  normalAutoIntervalMs: 180, // 通常オートの回転間隔(ms)
-  slowHoldIntervalMs: 2150, // ゆっくりオートの1保留入賞間隔(ms)：消化中にもう1つ、たまに2つ入る
-  normalHoldIntervalMs: 680, // 通常オートの1保留入賞間隔(ms)：消化中に2〜3個目まで溜まり、4個目はごく稀
+  slowAutoIntervalMs: 950, // ゆっくりオートの回転間隔(ms)
+  normalAutoIntervalMs: 140, // 通常オートの回転間隔(ms)
+  slowHoldIntervalMs: 1750, // ゆっくりオートの1保留入賞間隔(ms)
+  normalHoldIntervalMs: 420, // 通常オートの1保留入賞間隔(ms)：3つ目まで1つずつテンポよく埋まる
+  stHoldIntervalMs: 160, // ST中の1保留入賞間隔(ms)：常時4つ埋まるテンポ
   normalHitPromoteToSevenRate: 0.05 // 通常図柄揃い後に7揃いへ昇格する確率（5%）
 };
 
@@ -416,12 +417,13 @@ function setReelsStatic(values) {
 
 function startAllReelsSpin() {
   const reels = document.querySelectorAll('.reel');
+  const speedScale = autoMode === 'slow' ? 0.72 : (autoMode === 'normal' ? 0.85 : 1.0);
   reels.forEach((reel, idx) => {
     reel.classList.remove('reach');
     reel.innerHTML = '';
     const strip = document.createElement('div');
     strip.className = 'reel-strip';
-    strip.style.setProperty('--spin-dur', `${0.24 + idx * 0.04}s`);
+    strip.style.setProperty('--spin-dur', `${(0.24 + idx * 0.04) * speedScale}s`);
     const rotated = [...SYMBOLS.slice(idx), ...SYMBOLS.slice(0, idx)];
     const loopSymbols = [...rotated, ...rotated];
     loopSymbols.forEach((sym) => {
@@ -653,6 +655,7 @@ function enqueueHold() {
 }
 
 function getHoldFillIntervalMs() {
+  if (state.mode === 'st') return CONFIG.stHoldIntervalMs;
   return autoMode === 'slow' ? CONFIG.slowHoldIntervalMs : CONFIG.normalHoldIntervalMs;
 }
 
@@ -670,9 +673,24 @@ function scheduleHoldFill(immediate = false) {
   if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) return;
 
   const baseInterval = getHoldFillIntervalMs();
-  const jitter = (Math.random() * 0.24 - 0.10) * baseInterval; // -10%〜+14%
-  const fourthHoldExtra = holdQueue.length === 3 ? baseInterval * 0.45 : 0;
-  const delay = immediate ? 0 : Math.max(120, Math.round(baseInterval + jitter + fourthHoldExtra));
+  let delay;
+  if (immediate) {
+    delay = 0;
+  } else if (state.mode === 'st') {
+    delay = Math.max(60, Math.round(baseInterval * (0.85 + Math.random() * 0.30)));
+  } else if (autoMode === 'normal') {
+    if (holdQueue.length === 3) {
+      // 4つ目はごく稀にしか埋まらないように大きめの追加待機を入れる
+      delay = Math.round(baseInterval * (4.2 + Math.random() * 2.5));
+    } else {
+      // 1〜3つ目までは1つずつテンポよく埋まる
+      delay = Math.max(140, Math.round(baseInterval * (0.85 + Math.random() * 0.35)));
+    }
+  } else {
+    const jitter = (Math.random() * 0.24 - 0.10) * baseInterval;
+    const fourthHoldExtra = holdQueue.length === 3 ? baseInterval * 0.45 : 0;
+    delay = Math.max(120, Math.round(baseInterval + jitter + fourthHoldExtra));
+  }
   holdFillTimer = setTimeout(() => {
     holdFillTimer = null;
     if (!autoEnabled || autoMode === 'off') return;
@@ -996,9 +1014,7 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
         ? `ST中 7揃い大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' ')
         : `ST中大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' '));
 
-  const heroTitle = !enteredFromNormal && payout >= 3000
-    ? `${formatNumber(payout)}発大当たり！`
-    : (hitSym === '7' ? '7揃い大当たり！' : '大当たり！');
+  const heroTitle = '';
 
   addHistory(`${message} / +${formatNumber(payout)}玉`);
   setHero('JACKPOT', heroTitle, '', true);
@@ -1058,7 +1074,7 @@ async function spin(fromAuto = false) {
   render();
 
   const isSlowAuto = fromAuto && autoMode === 'slow';
-  await wait(fromAuto ? (isSlowAuto ? 980 : 380) : 750);
+  await wait(fromAuto ? (isSlowAuto ? 640 : 340) : 750);
 
   // 左停止
   let leftSym;
@@ -1070,7 +1086,7 @@ async function spin(fromAuto = false) {
     leftSym = randomSymbol(SYMBOLS);
   }
   setReelValue(0, leftSym);
-  await wait(fromAuto ? (isSlowAuto ? 540 : 210) : 400);
+  await wait(fromAuto ? (isSlowAuto ? 360 : 190) : 400);
 
   // 右停止
   let isReach;
@@ -1093,14 +1109,14 @@ async function spin(fromAuto = false) {
   if (isReach) {
     setReelReach(0, true);
     setReelReach(2, true);
-    setHero(leftSym === '7' ? 'SUPER CHANCE' : 'CHANCE', leftSym === '7' ? '7リーチ！' : 'リーチ！', '');
+    setHero(leftSym === '7' ? 'SUPER CHANCE' : 'CHANCE', '', '');
     $('spinStatus').textContent = 'REACH';
-    await wait(fromAuto ? (isSlowAuto ? 1100 : 460) : 980);
+    await wait(fromAuto ? (isSlowAuto ? 760 : 420) : 980);
     if (isHit && leftSym === '7') {
       await playSevenReachVideo();
     }
   } else {
-    await wait(fromAuto ? (isSlowAuto ? 480 : 180) : 360);
+    await wait(fromAuto ? (isSlowAuto ? 310 : 160) : 360);
   }
 
   // 中央停止
@@ -1111,9 +1127,9 @@ async function spin(fromAuto = false) {
       setReelValue(1, leftSym);
       setReelReach(0, false);
       setReelReach(2, false);
-      setHero('JACKPOT', '大当たり！', '', true);
+      setHero('JACKPOT', '', '', true);
       $('spinStatus').textContent = 'JACKPOT';
-      await wait(fromAuto ? (isSlowAuto ? 900 : 420) : 850);
+      await wait(fromAuto ? (isSlowAuto ? 620 : 380) : 850);
 
       const shouldPromote = forcePromote || (Math.random() < CONFIG.normalHitPromoteToSevenRate);
       if (shouldPromote) {
@@ -1254,10 +1270,13 @@ function injectCabinetPartsStyles() {
       transform: translateX(6%) !important;
     }
 
-    /* NORMAL / MISS ステータスを窓の上部中央に収める */
+    /* 上部にはみ出る文字を非表示 */
     .cabinet-lcd .hero,
-    .cabinet-lcd .lcd-header {
-      padding: 6px 14% 0 !important;
+    .cabinet-lcd .lcd-header,
+    #heroKicker,
+    #heroTitle,
+    #heroMessage {
+      display: none !important;
     }
 
     /* 保留ランプを窓の下部中央（ボタンの上）に収める */
@@ -1269,12 +1288,17 @@ function injectCabinetPartsStyles() {
       z-index: 12 !important;
     }
 
-    /* BGMセレクターは窓内の右下に小さく収める */
+    /* BGMセレクターは筐体枠と被らないよう液晶内の安全域へ配置 */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
-      transform: scale(0.86);
-      transform-origin: center bottom;
+      position: absolute !important;
+      right: 11% !important;
+      bottom: 20% !important;
+      z-index: 14 !important;
+      max-width: 56% !important;
+      transform: scale(0.76);
+      transform-origin: right bottom;
     }
 
     /* 7揃い動画オーバーレイも液晶内で前面に出す */

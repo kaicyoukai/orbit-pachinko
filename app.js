@@ -849,19 +849,17 @@ function ensureSevenReachOverlay() {
     overlay.className = 'seven-reach-overlay hidden';
     overlay.style.cssText = [
       'position:absolute',
-      'top:21.5%',
-      'left:15.5%',
-      'width:70%',
-      'height:52%',
-      'border-radius:24px',
+      'inset:0',
+      'width:100%',
+      'height:100%',
+      'border-radius:inherit',
       'z-index:40',
       'display:flex',
       'flex-direction:column',
       'align-items:center',
       'justify-content:center',
       'background:rgba(4,6,14,0.95)',
-      'overflow:hidden',
-      'box-shadow:0 0 28px rgba(0,0,0,0.85)'
+      'overflow:hidden'
     ].join(';');
 
     const video = document.createElement('video');
@@ -1115,6 +1113,9 @@ async function playSevenReachVideo(options = {}) {
           leverPulledInWindow = true;
           cleanup('pulled');
         }
+      } else if (!video.paused) {
+        leverPulledInWindow = true;
+        cleanup('pulled');
       }
     };
 
@@ -1454,15 +1455,27 @@ function injectCabinetPartsStyles() {
       height: auto;
     }
 
-    /* 映像（液晶）枠を筐体の後ろ側に配置し、透過窓の真正面に収める */
+    /* PCでもスマホと同じ縦長筐体レイアウトを維持 */
+    .cabinet-shell,
+    .cabinet,
+    .cabinet-wrap,
+    .app,
+    .game-wrap,
+    main {
+      max-width: 520px !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+    }
+
+    /* 映像（液晶）枠を筐体の透過窓（赤枠付近）に合わせ、スクロール時も筐体と一緒に追従させる */
     .cabinet-lcd {
       position: absolute !important;
       z-index: 5 !important;
-      top: 23.5% !important;
-      left: 24.5% !important;
-      width: 55.5% !important;
-      height: 36.5% !important;
-      border-radius: 14px !important;
+      top: 21.5% !important;
+      left: 16.5% !important;
+      width: 68% !important;
+      height: 49% !important;
+      border-radius: 22px !important;
       overflow: hidden !important;
       display: flex !important;
       align-items: center !important;
@@ -1472,15 +1485,15 @@ function injectCabinetPartsStyles() {
       border: 0 !important;
     }
 
-    /* 液晶内の図柄リールを「妖怪学校」ロゴを避けつつ窓の真中心へ揃える */
+    /* 液晶内の図柄リールを「妖怪学校」ロゴを避けつつ窓の中央へ揃える */
     .cabinet-lcd .reels,
     .cabinet-lcd .reel-row,
     .cabinet-lcd .reel-area {
       position: relative !important;
-      width: 72% !important;
+      width: 74% !important;
       margin: 0 auto !important;
       left: 0 !important;
-      transform: translateX(2%) !important;
+      transform: translateX(4%) !important;
       display: flex !important;
       align-items: center !important;
       justify-content: center !important;
@@ -1489,6 +1502,8 @@ function injectCabinetPartsStyles() {
     /* 上部にはみ出る文字＆READY表示を非表示 */
     .cabinet-lcd .hero,
     .cabinet-lcd .lcd-header,
+    .hero,
+    .lcd-header,
     #heroKicker,
     #heroTitle,
     #heroMessage,
@@ -1498,40 +1513,39 @@ function injectCabinetPartsStyles() {
       display: none !important;
     }
 
-    /* 保留ランプを紫線の位置（液晶の最下部・ボタンのすぐ上）へ移動 */
+    /* 保留ランプを紫線の位置（液晶最下部・ボタンのすぐ上）へ移動 */
     .cabinet-lcd .hold-bar {
       position: absolute !important;
-      bottom: 1.5% !important;
-      left: 48% !important;
+      bottom: 2% !important;
+      left: 42% !important;
       transform: translateX(-50%) !important;
       z-index: 12 !important;
     }
 
-    /* BGMセレクターを緑線の位置（保留ランプの少し上・右側、見切れ許容）へ再配置 */
+    /* BGMセレクターを緑線の位置（見切れ許容で右下寄り）へ再配置 */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
       position: absolute !important;
       left: auto !important;
-      right: -8% !important;
-      bottom: 14.5% !important;
+      right: -12% !important;
+      bottom: 13% !important;
       z-index: 14 !important;
       width: auto !important;
-      max-width: 72% !important;
+      max-width: 76% !important;
       white-space: nowrap !important;
-      transform: scale(0.62);
+      transform: scale(0.58);
       transform-origin: right bottom;
     }
 
-    /* 7揃い動画オーバーレイは赤枠サイズで筐体枠より前面に出す */
+    /* 7揃い動画オーバーレイは必ず .cabinet-lcd 内に固定（fixed禁止でスクロールズレを完全防止） */
     #sevenReachOverlay {
-      position: fixed !important;
-      top: 21.5% !important;
-      left: 50% !important;
-      width: min(74vw, 440px) !important;
-      height: min(46vh, 420px) !important;
-      transform: translateX(-50%) !important;
-      border-radius: 24px !important;
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      transform: none !important;
+      border-radius: inherit !important;
       z-index: 40 !important;
     }
 

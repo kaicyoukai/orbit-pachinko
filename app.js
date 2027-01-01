@@ -123,10 +123,13 @@ let rushBgmUnlocked = Boolean(state.rushBgmUnlocked) || state.mode === 'st';
 let selectedBgmIndex = sanitizeBgmIndex(state.selectedBgmIndex, rushBgmUnlocked);
 let previousMode = state.mode;
 let userOverrodeRushBgm = false;
+let currentBgmVolume = Number.isFinite(state.bgmVolume) ? state.bgmVolume : CONFIG.bgmVolume;
+let isSevenReachVideoActive = false;
+
 const bgmAudio = new Audio();
 bgmAudio.loop = true;
 bgmAudio.preload = 'none';
-bgmAudio.volume = CONFIG.bgmVolume;
+bgmAudio.volume = currentBgmVolume;
 
 function isTrackUnlocked(idx, unlockedFlag = rushBgmUnlocked) {
   const track = CONFIG.normalBgmList[idx];
@@ -185,7 +188,9 @@ function updateBgm() {
   handleModeBgmTransition();
   syncBgmSelect();
 
-  if (!soundEnabled) {
+  bgmAudio.volume = currentBgmVolume;
+
+  if (!soundEnabled || isSevenReachVideoActive) {
     bgmAudio.pause();
     return;
   }
@@ -455,7 +460,8 @@ function freshState() {
     history: [],
     lastMessage: '',
     selectedBgmIndex: 0,
-    rushBgmUnlocked: false
+    rushBgmUnlocked: false,
+    bgmVolume: CONFIG.bgmVolume
   };
 }
 
@@ -478,7 +484,10 @@ function loadState() {
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
       lastMessage: '',
       selectedBgmIndex: validIdx,
-      rushBgmUnlocked: unlocked
+      rushBgmUnlocked: unlocked,
+      bgmVolume: (typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume) && parsed.bgmVolume >= 0 && parsed.bgmVolume <= 1)
+        ? parsed.bgmVolume
+        : CONFIG.bgmVolume
     };
   } catch (error) {
     console.warn('保存データを読み込めません。初期状態で起動します。', error);
@@ -490,6 +499,7 @@ function saveState() {
   try {
     state.selectedBgmIndex = selectedBgmIndex;
     state.rushBgmUnlocked = rushBgmUnlocked;
+    state.bgmVolume = currentBgmVolume;
     localStorage.setItem(CONFIG.storageKey, JSON.stringify(state));
   }
   catch (error) { console.warn('このブラウザでは保存できません。ゲーム中のみデータが保持されます。', error); }
@@ -1075,11 +1085,10 @@ async function playSevenReachVideo(options = {}) {
   const promptBadge = $('leverPromptBadge');
   if (!video || !CONFIG.sevenReachVideoSrc) return;
 
-  // 再生中はBGMを一時停止
+  // 再生中はBGMを一時停止（オート回転中やrender()経由の再再生を防止）
+  isSevenReachVideoActive = true;
   sevenVideoWasPlayingBgm = !bgmAudio.paused;
-  if (sevenVideoWasPlayingBgm) {
-    bgmAudio.pause();
-  }
+  bgmAudio.pause();
 
   overlay.classList.remove('hidden');
   overlay.style.display = 'flex';
@@ -1202,7 +1211,9 @@ async function playSevenReachVideo(options = {}) {
 
   overlay.classList.add('hidden');
   overlay.style.display = 'none';
+  isSevenReachVideoActive = false;
   if (sevenVideoWasPlayingBgm && soundEnabled) {
+    bgmAudio.volume = currentBgmVolume;
     bgmAudio.play().catch(() => {});
   }
 }
@@ -1743,7 +1754,70 @@ function setupCabinetHardware() {
   }
 }
 
+function ensureBgmVolumeControl() {
+  if ($('bgmVolumeControl')) return;
+
+  const anchor = $('soundButton') || $('bgmSelect');
+  if (!anchor || !anchor.parentNode) return;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'bgmVolumeControl';
+  wrap.className = 'bgm-volume-control';
+  wrap.style.cssText = [
+    'display:inline-flex',
+    'align-items:center',
+    'gap:6px',
+    'padding:4px 10px',
+    'border-radius:999px',
+    'background:rgba(18,24,48,0.72)',
+    'border:1px solid rgba(125,234,255,0.35)',
+    'color:#dbe4ff',
+    'font-size:11px',
+    'vertical-align:middle',
+    'white-space:nowrap'
+  ].join(';');
+
+  const label = document.createElement('label');
+  label.htmlFor = 'bgmVolumeSlider';
+  label.textContent = 'BGM';
+  label.style.cssText = 'font-weight:700;letter-spacing:0.04em;color:#7deaff;';
+
+  const slider = document.createElement('input');
+  slider.id = 'bgmVolumeSlider';
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '100';
+  slider.step = '1';
+  slider.value = String(Math.round(currentBgmVolume * 100));
+  slider.setAttribute('aria-label', 'BGM音量');
+  slider.style.cssText = 'width:76px;accent-color:#7deaff;cursor:pointer;margin:0;';
+
+  const valueText = document.createElement('span');
+  valueText.id = 'bgmVolumeValue';
+  valueText.textContent = `${slider.value}%`;
+  valueText.style.cssText = 'min-width:30px;text-align:right;font-variant-numeric:tabular-nums;';
+
+  slider.addEventListener('input', (e) => {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    currentBgmVolume = pct / 100;
+    bgmAudio.volume = currentBgmVolume;
+    valueText.textContent = `${pct}%`;
+    saveState();
+  });
+
+  wrap.appendChild(label);
+  wrap.appendChild(slider);
+  wrap.appendChild(valueText);
+
+  if (anchor.nextSibling) {
+    anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
+  } else {
+    anchor.parentNode.appendChild(wrap);
+  }
+}
+
 populateBgmSelect();
+ensureBgmVolumeControl();
 buildReelStrips();
 ensureAutoControls();
 setupCabinetHardware();

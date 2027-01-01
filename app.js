@@ -12,6 +12,7 @@ const CONFIG = {
   stSpins: 100,
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   jackpotBalls: 1500,
+  sevenJackpotBalls: 3000, // 7揃いは確定で3000発
   stJackpotBalls: 1500,
   // ST中大当たりの出玉振り分け：6000発 3% / 3000発 10% / 1500発 87%
   stPayoutRates: {
@@ -74,6 +75,10 @@ const CONFIG = {
   // 昇格演出用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
   sevenReachAudioSrc: './seven_reach_audio.mp3',
   sevenReachAudioVolume: 1.0,
+  // 筐体・ボタン・レバー画像（GitHubのルートに同じファイル名で置くだけで反映されます）
+  cabinetImageSrc: './cabinet.png',
+  cabinetButtonImageSrc: './cabinet_button.png',
+  cabinetLeverImageSrc: './cabinet_lever.png',
   sevenReachCutinText: '7揃い確定演出!!',
   // 開発者用モード設定
   devPasscode: '1432',
@@ -529,9 +534,16 @@ function render() {
   $('stateText').textContent = state.mode === 'st' ? `ST ${state.stRemaining}回` : '通常';
   $('modePill').textContent = state.mode === 'st' ? `ST 残り${state.stRemaining}回` : '通常時';
   $('heroMessage').textContent = '';
-  $('spinButton').disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0);
-  $('spinButton').querySelector('small').textContent =
-    state.mode === 'st' ? 'ST中・玉消費なし' : `${CONFIG.costPerSpin}玉消費 / 1回転（約${Math.floor(250 / CONFIG.costPerSpin)}回/250玉）`;
+  const spinBtnEl = $('spinButton');
+  if (spinBtnEl) {
+    spinBtnEl.style.display = 'none';
+    spinBtnEl.disabled = busy || (state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0);
+    const smallEl = spinBtnEl.querySelector('small');
+    if (smallEl) {
+      smallEl.textContent =
+        state.mode === 'st' ? 'ST中・玉消費なし' : `${CONFIG.costPerSpin}玉消費 / 1回転（約${Math.floor(250 / CONFIG.costPerSpin)}回/250玉）`;
+    }
+  }
   $('history').innerHTML = '';
   if (!state.history.length) {
     const li = document.createElement('li'); li.className = 'empty-history'; li.textContent = 'まだ大当たりはありません'; $('history').appendChild(li);
@@ -809,7 +821,9 @@ async function playSevenReachVideo() {
 function jackpot(hitSym = '7', skipStaticReels = false) {
   state.jackpots += 1;
   const enteredFromNormal = state.mode === 'normal';
-  const payout = enteredFromNormal ? CONFIG.jackpotBalls : rollStJackpotPayout();
+  const payout = hitSym === '7'
+    ? CONFIG.sevenJackpotBalls
+    : (enteredFromNormal ? CONFIG.jackpotBalls : rollStJackpotPayout());
   state.balls += payout;
 
   if (enteredFromNormal) {
@@ -1000,7 +1014,7 @@ async function spin(fromAuto = false) {
   }
 }
 
-$('spinButton').addEventListener('click', () => spin(false));
+$('spinButton')?.addEventListener('click', () => spin(false));
 $('autoButton').addEventListener('click', startAuto);
 $('soundButton').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
@@ -1041,8 +1055,134 @@ $('resetButton').addEventListener('click', () => {
   render();
 });
 window.addEventListener('beforeunload', saveState);
+function injectCabinetPartsStyles() {
+  if ($('cabinetPartsStyle')) return;
+  const style = document.createElement('style');
+  style.id = 'cabinetPartsStyle';
+  style.textContent = `
+    #spinButton { display: none !important; }
+    .cabinet-shell {
+      position: relative;
+    }
+    .cabinet-overlay-part {
+      position: absolute;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      z-index: 25;
+      transform-origin: center top;
+      transition: transform 0.08s ease, filter 0.12s ease;
+    }
+    .cabinet-overlay-part img {
+      display: block;
+      width: 100%;
+      height: auto;
+      pointer-events: none;
+    }
+    /* ボタン位置：筐体下中央の青い三角ボタンに合わせる */
+    .cabinet-overlay-button {
+      left: 50%;
+      top: 67.2%;
+      width: 19%;
+      transform: translate(-50%, 0);
+    }
+    .cabinet-overlay-button.is-pressed,
+    .cabinet-overlay-button:active {
+      transform: translate(-50%, 7%) scale(0.94);
+      filter: brightness(1.35) drop-shadow(0 0 10px rgba(80, 220, 255, 0.9));
+    }
+    /* レバー位置：ボタン直下のY字シルバーレバーに合わせる */
+    .cabinet-overlay-lever {
+      left: 50%;
+      top: 73.2%;
+      width: 24%;
+      transform-origin: center 72%;
+      transform: translate(-50%, 0);
+    }
+    .cabinet-overlay-lever.is-pulled,
+    .cabinet-overlay-lever:active {
+      transform: translate(-50%, 9%) scale(0.96, 1.04) perspective(300px) rotateX(22deg);
+      filter: brightness(1.25) drop-shadow(0 6px 12px rgba(80, 220, 255, 0.75));
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function setupCabinetHardware() {
+  injectCabinetPartsStyles();
+
+  // 筐体画像を差し替え
+  const cabinetImg = document.querySelector('.cabinet-frame, .cabinet-img, img[src*="cabinet"]');
+  if (cabinetImg && cabinetImg.tagName === 'IMG') {
+    cabinetImg.src = CONFIG.cabinetImageSrc;
+  }
+
+  const host = (cabinetImg && cabinetImg.parentElement) || document.querySelector('.cabinet-shell, .cabinet, .cabinet-wrap');
+  if (!host) return;
+  if (getComputedStyle(host).position === 'static') {
+    host.style.position = 'relative';
+  }
+
+  // ボタン追加
+  if (!$('cabinetActionButton')) {
+    const btn = document.createElement('button');
+    btn.id = 'cabinetActionButton';
+    btn.type = 'button';
+    btn.className = 'cabinet-overlay-part cabinet-overlay-button';
+    btn.setAttribute('aria-label', 'プッシュボタン');
+    const img = document.createElement('img');
+    img.src = CONFIG.cabinetButtonImageSrc;
+    img.alt = 'ボタン';
+    btn.appendChild(img);
+
+    const pressStart = () => btn.classList.add('is-pressed');
+    const pressEnd = () => btn.classList.remove('is-pressed');
+    btn.addEventListener('pointerdown', pressStart);
+    btn.addEventListener('pointerup', pressEnd);
+    btn.addEventListener('pointerleave', pressEnd);
+    btn.addEventListener('pointercancel', pressEnd);
+    btn.addEventListener('click', () => {
+      pressStart();
+      setTimeout(pressEnd, 140);
+      spin(false);
+    });
+    host.appendChild(btn);
+  }
+
+  // レバー追加
+  if (!$('cabinetActionLever')) {
+    const lever = document.createElement('button');
+    lever.id = 'cabinetActionLever';
+    lever.type = 'button';
+    lever.className = 'cabinet-overlay-part cabinet-overlay-lever';
+    lever.setAttribute('aria-label', 'レバー');
+    const img = document.createElement('img');
+    img.src = CONFIG.cabinetLeverImageSrc;
+    img.alt = 'レバー';
+    lever.appendChild(img);
+
+    const pullStart = () => lever.classList.add('is-pulled');
+    const pullEnd = () => lever.classList.remove('is-pulled');
+    lever.addEventListener('pointerdown', pullStart);
+    lever.addEventListener('pointerup', pullEnd);
+    lever.addEventListener('pointerleave', pullEnd);
+    lever.addEventListener('pointercancel', pullEnd);
+    lever.addEventListener('click', () => {
+      pullStart();
+      setTimeout(pullEnd, 220);
+      spin(false);
+    });
+    host.appendChild(lever);
+  }
+}
+
 populateBgmSelect();
 buildReelStrips();
+setupCabinetHardware();
 ensureDevDock();
 setReelsStatic(['1', '7', '9']);
 render();

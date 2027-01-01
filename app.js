@@ -85,6 +85,8 @@ const CONFIG = {
   devSevenHoldDelay: 3, // 3保留後に7揃いを発生
   slowAutoIntervalMs: 1400, // ゆっくりオートの回転間隔(ms)
   normalAutoIntervalMs: 420, // 通常オートの回転間隔(ms)
+  slowHoldIntervalMs: 3000, // ゆっくりオートの1保留入賞間隔(ms)
+  normalHoldIntervalMs: 1500, // 通常オートの1保留入賞間隔(ms)
   normalHitPromoteToSevenRate: 0.05 // 通常図柄揃い後に7揃いへ昇格する確率（5%）
 };
 
@@ -97,6 +99,7 @@ let busy = false;
 let autoMode = 'off'; // 'off' | 'normal' | 'slow'
 let autoEnabled = false;
 let autoLoopTimer = null;
+let holdFillTimer = null;
 // 保留キュー：各要素は { isHit, finalColor, currentColor }
 let holdQueue = [];
 let soundEnabled = false;
@@ -612,10 +615,40 @@ function enqueueHold() {
   return true;
 }
 
-function fillHoldFromAuto() {
-  while (holdQueue.length < CONFIG.maxHold) {
-    if (!enqueueHold()) break;
+function getHoldFillIntervalMs() {
+  return autoMode === 'slow' ? CONFIG.slowHoldIntervalMs : CONFIG.normalHoldIntervalMs;
+}
+
+function clearHoldFillTimer() {
+  if (holdFillTimer) {
+    clearTimeout(holdFillTimer);
+    holdFillTimer = null;
   }
+}
+
+function scheduleHoldFill(immediate = false) {
+  clearHoldFillTimer();
+  if (!autoEnabled || autoMode === 'off') return;
+  if (holdQueue.length >= CONFIG.maxHold) return;
+  if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) return;
+
+  const delay = immediate ? 0 : getHoldFillIntervalMs();
+  holdFillTimer = setTimeout(() => {
+    holdFillTimer = null;
+    if (!autoEnabled || autoMode === 'off') return;
+    if (holdQueue.length < CONFIG.maxHold) {
+      const added = enqueueHold();
+      if (added) {
+        render();
+        if (!busy && autoMode !== 'off') {
+          scheduleAuto(0);
+        }
+      }
+    }
+    if (holdQueue.length < CONFIG.maxHold && (state.mode === 'st' || state.balls >= CONFIG.costPerSpin)) {
+      scheduleHoldFill(false);
+    }
+  }, delay);
 }
 
 function syncAutoButtonsUI() {
@@ -667,28 +700,38 @@ function ensureAutoControls() {
 function stopAuto() {
   autoMode = 'off';
   autoEnabled = false;
-  if (autoLoopTimer) clearTimeout(autoLoopTimer);
-  autoLoopTimer = null;
+  if (autoLoopTimer) {
+    clearTimeout(autoLoopTimer);
+    autoLoopTimer = null;
+  }
+  clearHoldFillTimer();
   syncAutoButtonsUI();
   render();
 }
 
-function scheduleAuto() {
-  if (!autoEnabled || autoMode === 'off' || autoLoopTimer) return;
-  const interval = autoMode === 'slow' ? CONFIG.slowAutoIntervalMs : CONFIG.normalAutoIntervalMs;
+function scheduleAuto(customDelay = null) {
+  if (!autoEnabled || autoMode === 'off') return;
+  if (autoLoopTimer) {
+    clearTimeout(autoLoopTimer);
+    autoLoopTimer = null;
+  }
+  const interval = typeof customDelay === 'number'
+    ? customDelay
+    : (autoMode === 'slow' ? CONFIG.slowAutoIntervalMs : CONFIG.normalAutoIntervalMs);
   autoLoopTimer = setTimeout(async () => {
     autoLoopTimer = null;
     if (!autoEnabled || autoMode === 'off') return;
     if (!busy) {
-      fillHoldFromAuto();
       if (holdQueue.length > 0 || state.mode === 'st') {
         await spin(true);
-      } else if (state.balls < CONFIG.costPerSpin) {
+      } else if (state.balls < CONFIG.costPerSpin && !holdFillTimer) {
         stopAuto();
         return;
       }
     }
-    scheduleAuto();
+    if (autoEnabled && autoMode !== 'off') {
+      scheduleAuto();
+    }
   }, interval);
 }
 
@@ -700,9 +743,15 @@ function toggleAutoMode(targetMode) {
   autoMode = targetMode;
   autoEnabled = true;
   ensureAutoControls();
-  fillHoldFromAuto();
   render();
-  if (!busy) spin(true);
+  if (holdQueue.length === 0 && (state.mode === 'st' || state.balls >= CONFIG.costPerSpin)) {
+    scheduleHoldFill(true);
+  } else if (holdQueue.length < CONFIG.maxHold) {
+    scheduleHoldFill(false);
+  }
+  if (!busy && (holdQueue.length > 0 || state.mode === 'st')) {
+    spin(true);
+  }
   scheduleAuto();
 }
 
@@ -1056,11 +1105,13 @@ async function spin(fromAuto = false) {
 
   $('hero').classList.remove('flash');
   busy = false;
-  if (autoEnabled) fillHoldFromAuto();
+  if (autoEnabled && autoMode !== 'off') {
+    scheduleHoldFill(false);
+  }
   saveState();
   render();
 
-  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
+  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0 && !holdFillTimer) {
     stopAuto();
   }
 }

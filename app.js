@@ -72,6 +72,11 @@ const CONFIG = {
   bgmVolume: 0.35,
   // 7揃いリーチ後に再生する演出動画（GitHubのルートに同じファイル名で置くだけで再生されます）
   sevenReachVideoSrc: './seven_reach.mp4',
+  // レバーを引いた後に再生する演出動画
+  leverPullSuccessVideoSrc: './seven_reach_lever_pull.mp4',
+  // 残り何秒からレバーを引けるか
+  leverPromptRemainingSec: 4.0,
+  leverPromptText: 'レバーを引け！',
   // 昇格演出用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
   sevenReachAudioSrc: './seven_reach_audio.mp3',
   sevenReachAudioVolume: 1.0,
@@ -820,6 +825,17 @@ function startAuto() {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let sevenVideoWasPlayingBgm = false;
+let leverPullListeners = new Set();
+let activeLeverWindow = null; // { onPull: Function }
+
+function triggerLeverActionCallback() {
+  if (activeLeverWindow && typeof activeLeverWindow.onPull === 'function') {
+    activeLeverWindow.onPull();
+  }
+  leverPullListeners.forEach((fn) => {
+    try { fn(); } catch (_) {}
+  });
+}
 
 function ensureSevenReachOverlay() {
   const lcd = document.querySelector('.cabinet-lcd') || document.body;
@@ -852,7 +868,31 @@ function ensureSevenReachOverlay() {
       'background:#000'
     ].join(';');
 
+    const promptBadge = document.createElement('div');
+    promptBadge.id = 'leverPromptBadge';
+    promptBadge.style.cssText = [
+      'position:absolute',
+      'left:50%',
+      'bottom:14%',
+      'transform:translateX(-50%)',
+      'z-index:45',
+      'padding:10px 22px',
+      'border-radius:999px',
+      'background:rgba(18,24,48,0.88)',
+      'border:2px solid #7deaff',
+      'color:#fff',
+      'font-weight:800',
+      'font-size:18px',
+      'letter-spacing:0.08em',
+      'box-shadow:0 0 22px rgba(80,220,255,0.9)',
+      'display:none',
+      'pointer-events:none',
+      'white-space:nowrap'
+    ].join(';');
+    promptBadge.textContent = CONFIG.leverPromptText;
+
     overlay.appendChild(video);
+    overlay.appendChild(promptBadge);
     lcd.appendChild(overlay);
   }
   return overlay;
@@ -898,9 +938,48 @@ function syncActiveSevenReachAudio() {
   }
 }
 
+function playFollowupVideo(src) {
+  return new Promise((resolve) => {
+    const overlay = ensureSevenReachOverlay();
+    const video = $('sevenReachVideo');
+    const promptBadge = $('leverPromptBadge');
+    if (promptBadge) promptBadge.style.display = 'none';
+    if (!video || !src) {
+      resolve();
+      return;
+    }
+
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      video.removeEventListener('ended', onDone);
+      video.removeEventListener('error', onError);
+      clearTimeout(fallbackTimer);
+      video.pause();
+      resolve();
+    };
+    const onDone = () => cleanup();
+    const onError = () => {
+      console.warn('後続演出動画を再生できません（ファイル未配置または非対応形式）。', video.error);
+      cleanup();
+    };
+    const fallbackTimer = setTimeout(cleanup, 25000);
+
+    video.addEventListener('ended', onDone, { once: true });
+    video.addEventListener('error', onError, { once: true });
+
+    video.src = src;
+    video.muted = !soundEnabled;
+    video.currentTime = 0;
+    video.play().catch(onError);
+  });
+}
+
 async function playSevenReachVideo() {
   const overlay = ensureSevenReachOverlay();
   const video = $('sevenReachVideo');
+  const promptBadge = $('leverPromptBadge');
   if (!video) return;
 
   // 昇格演出の音（MP3または動画音声）を優先するため、再生中はBGMを一時停止
@@ -911,6 +990,7 @@ async function playSevenReachVideo() {
 
   overlay.classList.remove('hidden');
   overlay.style.display = 'flex';
+  if (promptBadge) promptBadge.style.display = 'none';
 
   video.src = CONFIG.sevenReachVideoSrc;
   video.muted = true;
@@ -928,33 +1008,70 @@ async function playSevenReachVideo() {
     sevenReachAudio.currentTime = 0;
   } catch (_) {}
 
-  await new Promise((resolve) => {
+  const outcome = await new Promise((resolve) => {
     let finished = false;
-    const cleanup = () => {
+    let leverPulledInWindow = false;
+    let rafId = null;
+
+    const stopLoop = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      activeLeverWindow = null;
+      if (promptBadge) promptBadge.style.display = 'none';
+    };
+
+    const cleanup = (result) => {
       if (finished) return;
       finished = true;
-      video.removeEventListener('ended', onDone);
+      stopLoop();
+      video.removeEventListener('ended', onEnded);
       video.removeEventListener('error', onError);
       clearTimeout(fallbackTimer);
       video.pause();
       sevenReachAudio.pause();
       sevenReachAudio.currentTime = 0;
       activeSevenReachAudioPlaying = false;
-      overlay.classList.add('hidden');
-      overlay.style.display = 'none';
-      if (sevenVideoWasPlayingBgm && soundEnabled) {
-        bgmAudio.play().catch(() => {});
-      }
-      resolve();
+      resolve(result);
     };
-    const onDone = () => cleanup();
+
+    const onLeverPull = () => {
+      if (finished || leverPulledInWindow) return;
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        const remaining = video.duration - video.currentTime;
+        if (remaining <= CONFIG.leverPromptRemainingSec) {
+          leverPulledInWindow = true;
+          cleanup('pulled');
+        }
+      } else {
+        // duration未取得時のフォールバック
+        leverPulledInWindow = true;
+        cleanup('pulled');
+      }
+    };
+
+    activeLeverWindow = { onPull: onLeverPull };
+
+    const tickPrompt = () => {
+      if (finished) return;
+      if (promptBadge && Number.isFinite(video.duration) && video.duration > 0) {
+        const remaining = video.duration - video.currentTime;
+        const show = remaining <= CONFIG.leverPromptRemainingSec && remaining > 0;
+        promptBadge.style.display = show ? 'block' : 'none';
+      }
+      rafId = requestAnimationFrame(tickPrompt);
+    };
+    rafId = requestAnimationFrame(tickPrompt);
+
+    const onEnded = () => cleanup('missed');
     const onError = () => {
       console.warn('7揃い動画を再生できません（ファイル未配置または非対応形式）。', video.error);
-      cleanup();
+      cleanup('missed');
     };
-    const fallbackTimer = setTimeout(cleanup, 25000);
+    const fallbackTimer = setTimeout(() => cleanup('missed'), 25000);
 
-    video.addEventListener('ended', onDone, { once: true });
+    video.addEventListener('ended', onEnded, { once: true });
     video.addEventListener('error', onError, { once: true });
 
     const startVideoFallbackAudio = () => {
@@ -979,6 +1096,17 @@ async function playSevenReachVideo() {
       video.muted = true;
     }
   });
+
+  // 残り4秒以内にレバーを引いた場合は即座に切り替え、引かずにフル再生しきった場合も後続動画を再生
+  if (CONFIG.leverPullSuccessVideoSrc) {
+    await playFollowupVideo(CONFIG.leverPullSuccessVideoSrc);
+  }
+
+  overlay.classList.add('hidden');
+  overlay.style.display = 'none';
+  if (sevenVideoWasPlayingBgm && soundEnabled) {
+    bgmAudio.play().catch(() => {});
+  }
 }
 
 
@@ -1419,16 +1547,61 @@ function setupCabinetHardware() {
     img.alt = 'レバー';
     lever.appendChild(img);
 
-    const pullStart = () => lever.classList.add('is-pulled');
-    const pullEnd = () => lever.classList.remove('is-pulled');
+    let leverHoldInterval = null;
+    let leverHoldTimeout = null;
+    let suppressNextClick = false;
+
+    const fireLeverPulse = () => {
+      lever.classList.remove('is-pulled');
+      void lever.offsetWidth;
+      lever.classList.add('is-pulled');
+      playTone(620, 0.06, 'triangle', 0.05);
+      triggerLeverActionCallback();
+      setTimeout(() => {
+        if (!leverHoldInterval) {
+          lever.classList.remove('is-pulled');
+        }
+      }, 110);
+    };
+
+    const stopLeverHold = () => {
+      if (leverHoldTimeout) {
+        clearTimeout(leverHoldTimeout);
+        leverHoldTimeout = null;
+      }
+      if (leverHoldInterval) {
+        clearInterval(leverHoldInterval);
+        leverHoldInterval = null;
+      }
+      lever.classList.remove('is-pulled');
+    };
+
+    const pullStart = (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      stopLeverHold();
+      suppressNextClick = true;
+      fireLeverPulse();
+      leverHoldTimeout = setTimeout(() => {
+        leverHoldInterval = setInterval(fireLeverPulse, 130);
+      }, 240);
+    };
+
+    const pullEnd = () => {
+      stopLeverHold();
+      setTimeout(() => { suppressNextClick = false; }, 0);
+    };
+
     lever.addEventListener('pointerdown', pullStart);
     lever.addEventListener('pointerup', pullEnd);
     lever.addEventListener('pointerleave', pullEnd);
     lever.addEventListener('pointercancel', pullEnd);
+    window.addEventListener('pointerup', stopLeverHold);
     lever.addEventListener('click', () => {
-      pullStart();
-      setTimeout(pullEnd, 220);
-      // 今後の演出追加用にプレースホルダー（回転なし）
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      fireLeverPulse();
     });
     host.appendChild(lever);
   }

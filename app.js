@@ -1030,6 +1030,14 @@ function playFollowupVideo(src) {
     video.play().catch(onError);
 
     if (soundEnabled && CONFIG.leverPullAudioSrc) {
+      leverPullAudio.onended = () => {
+        if (finished || !soundEnabled) return;
+        activeLeverPullAudioPlaying = false;
+        if (!video.ended) {
+          video.muted = false;
+          video.play().catch(() => {});
+        }
+      };
       leverPullAudio.play().then(() => {
         activeLeverPullAudioPlaying = true;
         video.muted = true;
@@ -1148,6 +1156,14 @@ async function playSevenReachVideo(options = {}) {
         sevenReachAudio.muted = false;
         sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
         sevenReachAudio.currentTime = 0;
+        sevenReachAudio.onended = () => {
+          if (finished || !soundEnabled) return;
+          activeSevenReachAudioPlaying = false;
+          if (!video.ended) {
+            video.muted = false;
+            video.play().catch(() => {});
+          }
+        };
         sevenReachAudio.play().then(() => {
           if (finished) return;
           activeSevenReachAudioPlaying = true;

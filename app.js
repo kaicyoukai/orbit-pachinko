@@ -74,6 +74,9 @@ const CONFIG = {
   sevenReachVideoSrc: './seven_reach.mp4',
   // レバーを引いた後に再生する演出動画
   leverPullSuccessVideoSrc: './seven_reach_lever_pull.mp4',
+  // レバーを引いた後動画用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
+  leverPullAudioSrc: './seven_reach_lever_pull_audio.mp3',
+  leverPullAudioVolume: 1.0,
   // 残り何秒からレバーを引けるか
   leverPromptRemainingSec: 4.0,
   leverPromptText: 'レバーを引け！',
@@ -938,6 +941,26 @@ function syncActiveSevenReachAudio() {
   }
 }
 
+const leverPullAudio = new Audio();
+leverPullAudio.preload = 'auto';
+leverPullAudio.volume = CONFIG.leverPullAudioVolume;
+let activeLeverPullAudioPlaying = false;
+
+function unlockLeverPullAudio() {
+  try {
+    if (!CONFIG.leverPullAudioSrc) return;
+    const resolved = new URL(CONFIG.leverPullAudioSrc, window.location.href).href;
+    if (leverPullAudio.src !== resolved) {
+      leverPullAudio.src = CONFIG.leverPullAudioSrc;
+    }
+    leverPullAudio.muted = false;
+    leverPullAudio.volume = CONFIG.leverPullAudioVolume;
+    leverPullAudio.load();
+  } catch (err) {
+    console.warn('レバー後続音声の事前読み込みに失敗しました。', err);
+  }
+}
+
 function playFollowupVideo(src) {
   return new Promise((resolve) => {
     const overlay = ensureSevenReachOverlay();
@@ -950,6 +973,20 @@ function playFollowupVideo(src) {
     }
 
     let finished = false;
+    activeLeverPullAudioPlaying = false;
+
+    try {
+      if (CONFIG.leverPullAudioSrc) {
+        const resolvedAudio = new URL(CONFIG.leverPullAudioSrc, window.location.href).href;
+        if (leverPullAudio.src !== resolvedAudio) {
+          leverPullAudio.src = CONFIG.leverPullAudioSrc;
+        }
+        leverPullAudio.muted = !soundEnabled;
+        leverPullAudio.volume = CONFIG.leverPullAudioVolume;
+        leverPullAudio.currentTime = 0;
+      }
+    } catch (_) {}
+
     const cleanup = () => {
       if (finished) return;
       finished = true;
@@ -957,6 +994,9 @@ function playFollowupVideo(src) {
       video.removeEventListener('error', onError);
       clearTimeout(fallbackTimer);
       video.pause();
+      leverPullAudio.pause();
+      leverPullAudio.currentTime = 0;
+      activeLeverPullAudioPlaying = false;
       resolve();
     };
     const onDone = () => cleanup();
@@ -969,10 +1009,32 @@ function playFollowupVideo(src) {
     video.addEventListener('ended', onDone, { once: true });
     video.addEventListener('error', onError, { once: true });
 
+    const startVideoFallbackAudio = () => {
+      activeLeverPullAudioPlaying = false;
+      video.muted = !soundEnabled;
+      video.play().catch(onError);
+    };
+
     video.src = src;
-    video.muted = !soundEnabled;
+    video.muted = true;
     video.currentTime = 0;
+
+    // 先に映像を確実に開始
     video.play().catch(onError);
+
+    if (soundEnabled && CONFIG.leverPullAudioSrc) {
+      leverPullAudio.play().then(() => {
+        activeLeverPullAudioPlaying = true;
+        video.muted = true;
+      }).catch(() => {
+        startVideoFallbackAudio();
+      });
+    } else {
+      video.muted = !soundEnabled;
+      if (soundEnabled) {
+        video.play().catch(() => {});
+      }
+    }
   });
 }
 
@@ -1309,6 +1371,7 @@ $('soundButton').addEventListener('click', () => {
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
   if (soundEnabled) {
     unlockSevenReachAudio();
+    unlockLeverPullAudio();
     try {
       redHoldAudio.load();
       goldHoldAudio.load();

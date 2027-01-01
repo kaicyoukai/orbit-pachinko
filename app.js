@@ -11,7 +11,7 @@ const CONFIG = {
   sevenHitRatioInSt: 0.10,     // ST中大当たりのうち10%が7揃い
   stSpins: 100,
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
-  jackpotBalls: 1500,
+  jackpotBalls: 500,
   sevenJackpotBalls: 3000, // 7揃いは確定で3000発
   stJackpotBalls: 1500,
   // ST中大当たりの出玉振り分け：6000発 3% / 3000発 10% / 1500発 87%
@@ -590,25 +590,40 @@ function ensureAudio() {
   if (!soundEnabled) return null;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return null;
-  audioContext = audioContext || new AudioCtx();
-  if (audioContext.state === 'suspended') audioContext.resume();
+  if (!audioContext || audioContext.state === 'closed') {
+    audioContext = new AudioCtx();
+  }
+  if (audioContext.state === 'suspended') {
+    audioContext.resume().catch(() => {});
+  }
   return audioContext;
+}
+
+function startToneNode(ctx, freq, duration, type, gainPeak) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, ctx.currentTime);
+  gain.gain.setValueAtTime(gainPeak, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + duration);
 }
 
 function playTone(freq = 440, duration = 0.12, type = 'sine', gainPeak = 0.07) {
   try {
     const ctx = ensureAudio();
     if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(gainPeak, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration);
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
+        startToneNode(audioContext, freq, duration, type, gainPeak);
+      }).catch(() => {});
+      return;
+    }
+    startToneNode(ctx, freq, duration, type, gainPeak);
   } catch (error) { console.warn('音声を再生できません。', error); }
 }
 
@@ -1404,6 +1419,7 @@ $('soundButton').addEventListener('click', () => {
   $('soundButton').textContent = soundEnabled ? '🔊 音 ON' : '🔇 音 OFF';
   $('soundButton').setAttribute('aria-pressed', String(soundEnabled));
   if (soundEnabled) {
+    ensureAudio();
     unlockSevenReachAudio();
     unlockLeverPullAudio();
     try {

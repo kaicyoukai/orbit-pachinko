@@ -1245,29 +1245,36 @@ function injectCabinetPartsStyles() {
       height: auto;
     }
 
-    /* 映像（液晶）枠を筐体の後ろ側に配置し、透過窓の中に収める */
+    /* 映像（液晶）枠を筐体の後ろ側に配置し、透過窓の真正面に収める */
     .cabinet-lcd {
       position: absolute !important;
       z-index: 5 !important;
-      top: 12% !important;
-      left: 16% !important;
-      width: 68% !important;
-      height: 55% !important;
+      top: 11.5% !important;
+      left: 13.5% !important;
+      width: 73% !important;
+      height: 56% !important;
       border-radius: 28% / 16% !important;
       overflow: hidden !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
       background: radial-gradient(circle at 50% 45%, #161d34 0%, #090d1a 100%) !important;
       box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.75) !important;
       border: 0 !important;
     }
 
-    /* 液晶内の図柄リールを左の「妖怪学校」ロゴに被らない中央へ寄せる */
+    /* 液晶内の図柄リールを「妖怪学校」ロゴを避けつつ窓の真中心へ揃える */
     .cabinet-lcd .reels,
     .cabinet-lcd .reel-row,
     .cabinet-lcd .reel-area {
-      position: relative;
-      width: 84% !important;
+      position: relative !important;
+      width: 74% !important;
       margin: 0 auto !important;
-      transform: translateX(6%) !important;
+      left: 7% !important;
+      transform: none !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
     }
 
     /* 上部にはみ出る文字を非表示 */
@@ -1288,16 +1295,16 @@ function injectCabinetPartsStyles() {
       z-index: 12 !important;
     }
 
-    /* BGMセレクターは筐体枠と被らないよう液晶内の安全域へ配置 */
+    /* BGMセレクターは筐体枠と被らず右端も切れないよう液晶内の安全域へ配置 */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
       position: absolute !important;
-      right: 11% !important;
-      bottom: 20% !important;
+      right: 14% !important;
+      bottom: 19% !important;
       z-index: 14 !important;
-      max-width: 56% !important;
-      transform: scale(0.76);
+      max-width: 50% !important;
+      transform: scale(0.70);
       transform-origin: right bottom;
     }
 

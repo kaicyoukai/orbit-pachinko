@@ -1049,9 +1049,9 @@ async function playSevenReachVideo(options = {}) {
   const overlay = ensureSevenReachOverlay();
   const video = $('sevenReachVideo');
   const promptBadge = $('leverPromptBadge');
-  if (!video) return;
+  if (!video || !CONFIG.sevenReachVideoSrc) return;
 
-  // 昇格演出の音（MP3または動画音声）を優先するため、再生中はBGMを一時停止
+  // 再生中はBGMを一時停止
   sevenVideoWasPlayingBgm = !bgmAudio.paused;
   if (sevenVideoWasPlayingBgm) {
     bgmAudio.pause();
@@ -1061,21 +1061,17 @@ async function playSevenReachVideo(options = {}) {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
+  // 以前の再生状態をリセット
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
   video.src = CONFIG.sevenReachVideoSrc;
   video.muted = true;
   video.currentTime = 0;
 
   activeSevenReachAudioPlaying = false;
-
-  try {
-    const resolvedAudio = new URL(CONFIG.sevenReachAudioSrc, window.location.href).href;
-    if (sevenReachAudio.src !== resolvedAudio) {
-      sevenReachAudio.src = CONFIG.sevenReachAudioSrc;
-    }
-    sevenReachAudio.muted = !soundEnabled;
-    sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
-    sevenReachAudio.currentTime = 0;
-  } catch (_) {}
+  sevenReachAudio.pause();
+  sevenReachAudio.currentTime = 0;
 
   const outcome = await new Promise((resolve) => {
     let finished = false;
@@ -1105,15 +1101,15 @@ async function playSevenReachVideo(options = {}) {
       resolve(result);
     };
 
+    const isInLeverWindow = () => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return false;
+      const remaining = video.duration - video.currentTime;
+      return remaining <= CONFIG.leverPromptRemainingSec && remaining >= 0;
+    };
+
     const onLeverPull = () => {
       if (finished || leverPulledInWindow) return;
-      if (Number.isFinite(video.duration) && video.duration > 0) {
-        const remaining = video.duration - video.currentTime;
-        if (remaining <= CONFIG.leverPromptRemainingSec) {
-          leverPulledInWindow = true;
-          cleanup('pulled');
-        }
-      } else if (!video.paused) {
+      if (isInLeverWindow()) {
         leverPulledInWindow = true;
         cleanup('pulled');
       }
@@ -1123,49 +1119,50 @@ async function playSevenReachVideo(options = {}) {
 
     const tickPrompt = () => {
       if (finished) return;
-      if (promptBadge && Number.isFinite(video.duration) && video.duration > 0) {
-        const remaining = video.duration - video.currentTime;
-        const show = remaining <= CONFIG.leverPromptRemainingSec && remaining > 0;
-        promptBadge.style.display = show ? 'block' : 'none';
+      if (promptBadge) {
+        promptBadge.style.display = isInLeverWindow() ? 'block' : 'none';
       }
       rafId = requestAnimationFrame(tickPrompt);
     };
     rafId = requestAnimationFrame(tickPrompt);
 
-    const onEnded = () => cleanup('missed');
+    const onEnded = () => cleanup(leverPulledInWindow ? 'pulled' : 'missed');
     const onError = () => {
       console.warn('7揃い動画を再生できません（ファイル未配置または非対応形式）。', video.error);
       cleanup('missed');
     };
-    const fallbackTimer = setTimeout(() => cleanup('missed'), 25000);
+    const fallbackTimer = setTimeout(() => cleanup(leverPulledInWindow ? 'pulled' : 'missed'), 60000);
 
     video.addEventListener('ended', onEnded, { once: true });
     video.addEventListener('error', onError, { once: true });
 
-    const startVideoFallbackAudio = () => {
-      activeSevenReachAudioPlaying = false;
-      video.muted = !soundEnabled;
-      video.play().catch(onError);
-    };
-
-    // 先に映像を確実に開始
-    video.play().catch(onError);
-
-    if (soundEnabled) {
-      sevenReachAudio.play().then(() => {
-        // 別音声（MP3）が再生できた場合は動画側をミュートして二重再生を防止
-        activeSevenReachAudioPlaying = true;
-        video.muted = true;
-      }).catch(() => {
-        // 別音声が再生できなかった場合のみ動画側の音声へフォールバック
-        startVideoFallbackAudio();
-      });
-    } else {
-      video.muted = true;
-    }
+    video.play().then(() => {
+      if (finished || !soundEnabled || !CONFIG.sevenReachAudioSrc) return;
+      try {
+        const resolvedAudio = new URL(CONFIG.sevenReachAudioSrc, window.location.href).href;
+        if (sevenReachAudio.src !== resolvedAudio) {
+          sevenReachAudio.src = CONFIG.sevenReachAudioSrc;
+        }
+        sevenReachAudio.muted = false;
+        sevenReachAudio.volume = CONFIG.sevenReachAudioVolume;
+        sevenReachAudio.currentTime = 0;
+        sevenReachAudio.play().then(() => {
+          if (finished) return;
+          activeSevenReachAudioPlaying = true;
+          video.muted = true;
+        }).catch(() => {
+          if (finished) return;
+          activeSevenReachAudioPlaying = false;
+          video.muted = false;
+        });
+      } catch (_) {
+        activeSevenReachAudioPlaying = false;
+        video.muted = false;
+      }
+    }).catch(onError);
   });
 
-  // レバーを引いた（outcome === 'pulled'）場合のみ後続動画を再生
+  // レバーを引いた（outcome === 'pulled'）場合のみ後続動画を1回再生
   if (playFollowup && outcome === 'pulled' && CONFIG.leverPullSuccessVideoSrc) {
     await playFollowupVideo(CONFIG.leverPullSuccessVideoSrc);
   }
@@ -1467,13 +1464,13 @@ function injectCabinetPartsStyles() {
       margin-right: auto !important;
     }
 
-    /* 映像（液晶）枠を筐体の透過窓（赤枠付近）に合わせ、スクロール時も筐体と一緒に追従させる */
+    /* 映像（液晶）枠を筐体の透過窓に合わせ、保留ランプが枠下に隠れないよう配置 */
     .cabinet-lcd {
       position: absolute !important;
       z-index: 5 !important;
-      top: 21.5% !important;
-      left: 16.5% !important;
-      width: 68% !important;
+      top: 17.5% !important;
+      left: 15.5% !important;
+      width: 70% !important;
       height: 49% !important;
       border-radius: 22px !important;
       overflow: hidden !important;
@@ -1493,7 +1490,7 @@ function injectCabinetPartsStyles() {
       width: 74% !important;
       margin: 0 auto !important;
       left: 0 !important;
-      transform: translateX(4%) !important;
+      transform: translateX(4%) translateY(-6%) !important;
       display: flex !important;
       align-items: center !important;
       justify-content: center !important;
@@ -1513,26 +1510,26 @@ function injectCabinetPartsStyles() {
       display: none !important;
     }
 
-    /* 保留ランプを紫線の位置（液晶最下部・ボタンのすぐ上）へ移動 */
+    /* 保留ランプを液晶内の視認できる下部位置（筐体枠のすぐ上）に配置 */
     .cabinet-lcd .hold-bar {
       position: absolute !important;
-      bottom: 2% !important;
-      left: 42% !important;
+      bottom: 8.5% !important;
+      left: 46% !important;
       transform: translateX(-50%) !important;
-      z-index: 12 !important;
+      z-index: 16 !important;
     }
 
-    /* BGMセレクターを緑線の位置（見切れ許容で右下寄り）へ再配置 */
+    /* BGMセレクターを保留ランプのすぐ上・右寄りに配置（過度の見切れを防止） */
     .cabinet-lcd .bgm-bar,
     .cabinet-lcd .bgm-control,
     .cabinet-lcd .bgm-select-wrap {
       position: absolute !important;
       left: auto !important;
-      right: -12% !important;
-      bottom: 13% !important;
-      z-index: 14 !important;
+      right: 2% !important;
+      bottom: 20% !important;
+      z-index: 16 !important;
       width: auto !important;
-      max-width: 76% !important;
+      max-width: 72% !important;
       white-space: nowrap !important;
       transform: scale(0.58);
       transform-origin: right bottom;

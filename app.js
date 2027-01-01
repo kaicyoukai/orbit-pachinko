@@ -1061,9 +1061,81 @@ function injectCabinetPartsStyles() {
   style.id = 'cabinetPartsStyle';
   style.textContent = `
     #spinButton { display: none !important; }
-    .cabinet-shell {
+
+    /* 筐体ラッパー（基準） */
+    .cabinet-shell,
+    .cabinet,
+    .cabinet-wrap {
       position: relative;
+      overflow: hidden;
     }
+
+    /* 筐体画像を液晶より前面に重ねる（中央の透過窓から映像が見える構造） */
+    .cabinet-frame,
+    .cabinet-img,
+    img[src*="cabinet.png"] {
+      position: relative;
+      z-index: 15 !important;
+      pointer-events: none;
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* 映像（液晶）枠を筐体の後ろ側に配置し、透過窓の中に収める */
+    .cabinet-lcd {
+      position: absolute !important;
+      z-index: 5 !important;
+      top: 12% !important;
+      left: 16% !important;
+      width: 68% !important;
+      height: 55% !important;
+      border-radius: 28% / 16% !important;
+      overflow: hidden !important;
+      background: radial-gradient(circle at 50% 45%, #161d34 0%, #090d1a 100%) !important;
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.75) !important;
+      border: 0 !important;
+    }
+
+    /* 液晶内の図柄リールを左の「妖怪学校」ロゴに被らない中央へ寄せる */
+    .cabinet-lcd .reels,
+    .cabinet-lcd .reel-row,
+    .cabinet-lcd .reel-area {
+      position: relative;
+      width: 84% !important;
+      margin: 0 auto !important;
+      transform: translateX(6%) !important;
+    }
+
+    /* NORMAL / MISS ステータスを窓の上部中央に収める */
+    .cabinet-lcd .hero,
+    .cabinet-lcd .lcd-header {
+      padding: 6px 14% 0 !important;
+    }
+
+    /* 保留ランプを窓の下部中央（ボタンの上）に収める */
+    .cabinet-lcd .hold-bar {
+      position: absolute !important;
+      bottom: 4% !important;
+      left: 50% !important;
+      transform: translateX(-50%) !important;
+      z-index: 12 !important;
+    }
+
+    /* BGMセレクターは窓内の右下に小さく収める */
+    .cabinet-lcd .bgm-bar,
+    .cabinet-lcd .bgm-control,
+    .cabinet-lcd .bgm-select-wrap {
+      transform: scale(0.86);
+      transform-origin: center bottom;
+    }
+
+    /* 7揃い動画オーバーレイも液晶内で前面に出す */
+    #sevenReachOverlay {
+      z-index: 30 !important;
+    }
+
+    /* ボタン・レバー（筐体の前面にピッタリ重ねる） */
     .cabinet-overlay-part {
       position: absolute;
       border: 0;
@@ -1073,8 +1145,7 @@ function injectCabinetPartsStyles() {
       user-select: none;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
-      z-index: 25;
-      transform-origin: center top;
+      z-index: 25 !important;
       transition: transform 0.08s ease, filter 0.12s ease;
     }
     .cabinet-overlay-part img {
@@ -1083,30 +1154,32 @@ function injectCabinetPartsStyles() {
       height: auto;
       pointer-events: none;
     }
-    /* ボタン位置：筐体下中央の青い三角ボタンに合わせる */
+
+    /* ボタン位置：筐体下中央の青い三角ボタンにピッタリ合わせる */
     .cabinet-overlay-button {
       left: 50%;
-      top: 67.2%;
-      width: 19%;
+      top: 66.2%;
+      width: 17.8%;
       transform: translate(-50%, 0);
     }
     .cabinet-overlay-button.is-pressed,
     .cabinet-overlay-button:active {
-      transform: translate(-50%, 7%) scale(0.94);
-      filter: brightness(1.35) drop-shadow(0 0 10px rgba(80, 220, 255, 0.9));
+      transform: translate(-50%, 8%) scale(0.93);
+      filter: brightness(1.38) drop-shadow(0 0 12px rgba(80, 220, 255, 0.95));
     }
-    /* レバー位置：ボタン直下のY字シルバーレバーに合わせる */
+
+    /* レバー位置：ボタン直下のY字シルバーレバーにピッタリ合わせる */
     .cabinet-overlay-lever {
       left: 50%;
-      top: 73.2%;
-      width: 24%;
+      top: 72.8%;
+      width: 22.8%;
       transform-origin: center 72%;
       transform: translate(-50%, 0);
     }
     .cabinet-overlay-lever.is-pulled,
     .cabinet-overlay-lever:active {
-      transform: translate(-50%, 9%) scale(0.96, 1.04) perspective(300px) rotateX(22deg);
-      filter: brightness(1.25) drop-shadow(0 6px 12px rgba(80, 220, 255, 0.75));
+      transform: translate(-50%, 10%) scale(0.96, 1.05) perspective(300px) rotateX(24deg);
+      filter: brightness(1.25) drop-shadow(0 6px 14px rgba(80, 220, 255, 0.8));
     }
   `;
   document.head.appendChild(style);

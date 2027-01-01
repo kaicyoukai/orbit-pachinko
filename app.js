@@ -87,10 +87,10 @@ const CONFIG = {
   // 開発者用モード設定
   devPasscode: '1432',
   devSevenHoldDelay: 3, // 3保留後に7揃いを発生
-  slowAutoIntervalMs: 1400, // ゆっくりオートの回転間隔(ms)
-  normalAutoIntervalMs: 420, // 通常オートの回転間隔(ms)
-  slowHoldIntervalMs: 3000, // ゆっくりオートの1保留入賞間隔(ms)
-  normalHoldIntervalMs: 1500, // 通常オートの1保留入賞間隔(ms)
+  slowAutoIntervalMs: 2600, // ゆっくりオートの回転間隔(ms)
+  normalAutoIntervalMs: 180, // 通常オートの回転間隔(ms)
+  slowHoldIntervalMs: 2150, // ゆっくりオートの1保留入賞間隔(ms)：消化中にもう1つ、たまに2つ入る
+  normalHoldIntervalMs: 680, // 通常オートの1保留入賞間隔(ms)：消化中に2〜3個目まで溜まり、4個目はごく稀
   normalHitPromoteToSevenRate: 0.05 // 通常図柄揃い後に7揃いへ昇格する確率（5%）
 };
 
@@ -669,7 +669,10 @@ function scheduleHoldFill(immediate = false) {
   if (holdQueue.length >= CONFIG.maxHold) return;
   if (state.mode === 'normal' && state.balls < CONFIG.costPerSpin) return;
 
-  const delay = immediate ? 0 : getHoldFillIntervalMs();
+  const baseInterval = getHoldFillIntervalMs();
+  const jitter = (Math.random() * 0.24 - 0.10) * baseInterval; // -10%〜+14%
+  const fourthHoldExtra = holdQueue.length === 3 ? baseInterval * 0.45 : 0;
+  const delay = immediate ? 0 : Math.max(120, Math.round(baseInterval + jitter + fourthHoldExtra));
   holdFillTimer = setTimeout(() => {
     holdFillTimer = null;
     if (!autoEnabled || autoMode === 'off') return;
@@ -1054,7 +1057,8 @@ async function spin(fromAuto = false) {
   startAllReelsSpin();
   render();
 
-  await wait(fromAuto ? 520 : 750);
+  const isSlowAuto = fromAuto && autoMode === 'slow';
+  await wait(fromAuto ? (isSlowAuto ? 980 : 380) : 750);
 
   // 左停止
   let leftSym;
@@ -1066,7 +1070,7 @@ async function spin(fromAuto = false) {
     leftSym = randomSymbol(SYMBOLS);
   }
   setReelValue(0, leftSym);
-  await wait(fromAuto ? 280 : 400);
+  await wait(fromAuto ? (isSlowAuto ? 540 : 210) : 400);
 
   // 右停止
   let isReach;
@@ -1091,12 +1095,12 @@ async function spin(fromAuto = false) {
     setReelReach(2, true);
     setHero(leftSym === '7' ? 'SUPER CHANCE' : 'CHANCE', leftSym === '7' ? '7リーチ！' : 'リーチ！', '');
     $('spinStatus').textContent = 'REACH';
-    await wait(fromAuto ? 640 : 980);
+    await wait(fromAuto ? (isSlowAuto ? 1100 : 460) : 980);
     if (isHit && leftSym === '7') {
       await playSevenReachVideo();
     }
   } else {
-    await wait(fromAuto ? 260 : 360);
+    await wait(fromAuto ? (isSlowAuto ? 480 : 180) : 360);
   }
 
   // 中央停止
@@ -1109,7 +1113,7 @@ async function spin(fromAuto = false) {
       setReelReach(2, false);
       setHero('JACKPOT', '大当たり！', '', true);
       $('spinStatus').textContent = 'JACKPOT';
-      await wait(fromAuto ? 520 : 850);
+      await wait(fromAuto ? (isSlowAuto ? 900 : 420) : 850);
 
       const shouldPromote = forcePromote || (Math.random() < CONFIG.normalHitPromoteToSevenRate);
       if (shouldPromote) {

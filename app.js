@@ -83,6 +83,8 @@ const CONFIG = {
   // 開発者用モード設定
   devPasscode: '1432',
   devSevenHoldDelay: 3, // 3保留後に7揃いを発生
+  slowAutoIntervalMs: 1400, // ゆっくりオートの回転間隔(ms)
+  normalAutoIntervalMs: 420, // 通常オートの回転間隔(ms)
   normalHitPromoteToSevenRate: 0.05 // 通常図柄揃い後に7揃いへ昇格する確率（5%）
 };
 
@@ -92,6 +94,7 @@ const $ = (id) => document.getElementById(id);
 
 let state = loadState();
 let busy = false;
+let autoMode = 'off'; // 'off' | 'normal' | 'slow'
 let autoEnabled = false;
 let autoLoopTimer = null;
 // 保留キュー：各要素は { isHit, finalColor, currentColor }
@@ -615,20 +618,67 @@ function fillHoldFromAuto() {
   }
 }
 
+function syncAutoButtonsUI() {
+  const autoBtn = $('autoButton');
+  const slowBtn = $('slowAutoButton');
+  if (autoBtn) {
+    const isNormal = autoMode === 'normal';
+    autoBtn.classList.toggle('active', isNormal);
+    autoBtn.setAttribute('aria-pressed', String(isNormal));
+    autoBtn.textContent = isNormal ? 'オート ON' : 'オート OFF';
+  }
+  if (slowBtn) {
+    const isSlow = autoMode === 'slow';
+    slowBtn.classList.toggle('active', isSlow);
+    slowBtn.setAttribute('aria-pressed', String(isSlow));
+    slowBtn.textContent = isSlow ? 'ゆっくりオート ON' : 'ゆっくりオート OFF';
+  }
+}
+
+function ensureAutoControls() {
+  const autoBtn = $('autoButton');
+  if (!autoBtn) return;
+
+  let group = $('autoButtonGroup');
+  if (!group) {
+    group = document.createElement('div');
+    group.id = 'autoButtonGroup';
+    group.className = 'auto-button-group';
+    group.style.cssText = 'display:flex;gap:8px;width:100%;align-items:stretch;';
+    autoBtn.parentNode.insertBefore(group, autoBtn);
+    group.appendChild(autoBtn);
+  }
+  autoBtn.style.flex = '1 1 0';
+
+  let slowBtn = $('slowAutoButton');
+  if (!slowBtn) {
+    slowBtn = document.createElement('button');
+    slowBtn.id = 'slowAutoButton';
+    slowBtn.type = 'button';
+    slowBtn.className = autoBtn.className;
+    slowBtn.style.cssText = autoBtn.style.cssText || 'flex:1 1 0;';
+    slowBtn.textContent = 'ゆっくりオート OFF';
+    slowBtn.addEventListener('click', () => toggleAutoMode('slow'));
+    group.appendChild(slowBtn);
+  }
+  syncAutoButtonsUI();
+}
+
 function stopAuto() {
+  autoMode = 'off';
   autoEnabled = false;
   if (autoLoopTimer) clearTimeout(autoLoopTimer);
   autoLoopTimer = null;
-  $('autoButton').classList.remove('active');
-  $('autoButton').textContent = 'オート OFF';
+  syncAutoButtonsUI();
   render();
 }
 
 function scheduleAuto() {
-  if (!autoEnabled || autoLoopTimer) return;
+  if (!autoEnabled || autoMode === 'off' || autoLoopTimer) return;
+  const interval = autoMode === 'slow' ? CONFIG.slowAutoIntervalMs : CONFIG.normalAutoIntervalMs;
   autoLoopTimer = setTimeout(async () => {
     autoLoopTimer = null;
-    if (!autoEnabled) return;
+    if (!autoEnabled || autoMode === 'off') return;
     if (!busy) {
       fillHoldFromAuto();
       if (holdQueue.length > 0 || state.mode === 'st') {
@@ -639,18 +689,25 @@ function scheduleAuto() {
       }
     }
     scheduleAuto();
-  }, 420);
+  }, interval);
 }
 
-function startAuto() {
-  if (autoEnabled) { stopAuto(); return; }
+function toggleAutoMode(targetMode) {
+  if (autoMode === targetMode) {
+    stopAuto();
+    return;
+  }
+  autoMode = targetMode;
   autoEnabled = true;
-  $('autoButton').classList.add('active');
-  $('autoButton').textContent = 'オート ON';
+  ensureAutoControls();
   fillHoldFromAuto();
   render();
   if (!busy) spin(true);
   scheduleAuto();
+}
+
+function startAuto() {
+  toggleAutoMode('normal');
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -863,13 +920,11 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
 }
 
 async function spin(fromAuto = false) {
+  // 単発回転は廃止（オート／ゆっくりオートのみ回転可能）
+  if (!fromAuto || !autoEnabled || autoMode === 'off') {
+    return;
+  }
   if (busy) {
-    if (!fromAuto && holdQueue.length < CONFIG.maxHold) {
-      if (enqueueHold()) {
-        saveState();
-        render();
-      }
-    }
     return;
   }
 
@@ -1005,11 +1060,7 @@ async function spin(fromAuto = false) {
   saveState();
   render();
 
-  if (!autoEnabled && holdQueue.length > 0) {
-    setTimeout(() => {
-      if (!busy && holdQueue.length > 0) spin(false);
-    }, 320);
-  } else if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
+  if (autoEnabled && state.mode === 'normal' && state.balls < CONFIG.costPerSpin && holdQueue.length === 0) {
     stopAuto();
   }
 }
@@ -1221,7 +1272,7 @@ function setupCabinetHardware() {
     btn.addEventListener('click', () => {
       pressStart();
       setTimeout(pressEnd, 140);
-      spin(false);
+      // 今後の演出追加用にプレースホルダー（回転なし）
     });
     host.appendChild(btn);
   }
@@ -1247,7 +1298,7 @@ function setupCabinetHardware() {
     lever.addEventListener('click', () => {
       pullStart();
       setTimeout(pullEnd, 220);
-      spin(false);
+      // 今後の演出追加用にプレースホルダー（回転なし）
     });
     host.appendChild(lever);
   }
@@ -1255,7 +1306,9 @@ function setupCabinetHardware() {
 
 populateBgmSelect();
 buildReelStrips();
+ensureAutoControls();
 setupCabinetHardware();
 ensureDevDock();
 setReelsStatic(['1', '7', '9']);
 render();
+syncAutoButtonsUI();

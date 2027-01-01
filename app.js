@@ -1021,6 +1021,7 @@ function playFollowupVideo(src) {
       video.play().catch(onError);
     };
 
+    video.style.objectPosition = '38% center';
     video.src = src;
     video.muted = true;
     video.currentTime = 0;
@@ -1065,6 +1066,7 @@ async function playSevenReachVideo(options = {}) {
   video.pause();
   video.removeAttribute('src');
   video.load();
+  video.style.objectPosition = 'center center';
   video.src = CONFIG.sevenReachVideoSrc;
   video.muted = true;
   video.currentTime = 0;
@@ -1120,7 +1122,7 @@ async function playSevenReachVideo(options = {}) {
     const tickPrompt = () => {
       if (finished) return;
       if (promptBadge) {
-        promptBadge.style.display = isInLeverWindow() ? 'block' : 'none';
+        promptBadge.style.display = 'none';
       }
       rafId = requestAnimationFrame(tickPrompt);
     };

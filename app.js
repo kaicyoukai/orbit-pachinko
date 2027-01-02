@@ -302,6 +302,8 @@ function ensureBgmBgVideo() {
   video.muted = true; // 音声は BGM MP3 を優先して再生するため動画側は常時ミュート
   video.loop = true;
   video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
   video.preload = 'auto';
   // 数字・保留・カスタマイズ・BGMセレクターの後ろ（z-index: 0）に配置し、
   // スクショの赤線範囲（.cabinet-lcd 全体）に合わせてトリミング表示
@@ -1109,6 +1111,72 @@ function startAuto() {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function prepareVideoElement(video, src, options = {}) {
+  const {
+    muted = true,
+    objectFit = 'cover',
+    objectPosition = 'center center',
+    loop = false
+  } = options;
+  if (!video) return;
+  video.playsInline = true;
+  video.loop = loop;
+  video.preload = 'auto';
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+  video.style.objectFit = objectFit;
+  video.style.objectPosition = objectPosition;
+  video.style.background = '#000';
+  video.pause();
+  video.muted = muted;
+  video.src = src;
+  video.load();
+}
+
+function waitForVideoReady(video, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    if (!video || video.readyState >= 2) {
+      resolve(true);
+      return;
+    }
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      video.removeEventListener('loadeddata', onReady);
+      video.removeEventListener('canplay', onReady);
+      video.removeEventListener('error', onErr);
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const onReady = () => finish(true);
+    const onErr = () => finish(false);
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    video.addEventListener('loadeddata', onReady, { once: true });
+    video.addEventListener('canplay', onReady, { once: true });
+    video.addEventListener('error', onErr, { once: true });
+  });
+}
+
+async function safePlayVideo(video, { allowMutedFallback = true } = {}) {
+  if (!video) return false;
+  try {
+    await video.play();
+    return true;
+  } catch (err) {
+    if (allowMutedFallback && !video.muted) {
+      try {
+        video.muted = true;
+        await video.play();
+        return true;
+      } catch (_) {}
+    }
+    console.warn('動画再生に失敗しました。', err);
+    return false;
+  }
+}
+
+
 let sevenVideoWasPlayingBgm = false;
 let leverPullListeners = new Set();
 let activeLeverWindow = null; // { onPull: Function }
@@ -1303,35 +1371,41 @@ function playFollowupVideo(src) {
       video.play().catch(onError);
     };
 
-    video.style.objectPosition = '38% center';
-    video.src = src;
-    video.muted = true;
-    video.currentTime = 0;
+    prepareVideoElement(video, src, {
+      muted: true,
+      objectFit: 'cover',
+      objectPosition: '38% center',
+      loop: false
+    });
 
-    // 先に映像を確実に開始
-    video.play().catch(onError);
-
-    if (soundEnabled && CONFIG.leverPullAudioSrc) {
-      leverPullAudio.onended = () => {
-        if (finished || !soundEnabled) return;
-        activeLeverPullAudioPlaying = false;
-        if (!video.ended) {
-          video.muted = false;
-          video.play().catch(() => {});
-        }
-      };
-      leverPullAudio.play().then(() => {
-        activeLeverPullAudioPlaying = true;
-        video.muted = true;
-      }).catch(() => {
-        startVideoFallbackAudio();
-      });
-    } else {
-      video.muted = !soundEnabled;
-      if (soundEnabled) {
-        video.play().catch(() => {});
+    (async () => {
+      await waitForVideoReady(video, 3500);
+      if (finished) return;
+      const played = await safePlayVideo(video, { allowMutedFallback: true });
+      if (!played && !finished) {
+        onError();
+        return;
       }
-    }
+      if (soundEnabled && CONFIG.leverPullAudioSrc) {
+        leverPullAudio.onended = () => {
+          if (finished || !soundEnabled) return;
+          activeLeverPullAudioPlaying = false;
+          if (!video.ended) {
+            video.muted = false;
+            safePlayVideo(video, { allowMutedFallback: true });
+          }
+        };
+        leverPullAudio.play().then(() => {
+          if (finished) return;
+          activeLeverPullAudioPlaying = true;
+          video.muted = true;
+        }).catch(() => {
+          if (!finished) startVideoFallbackAudio();
+        });
+      } else {
+        video.muted = !soundEnabled;
+      }
+    })();
   });
 }
 
@@ -1350,16 +1424,12 @@ async function playStEntryVideo() {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
-  video.pause();
-  video.removeAttribute('src');
-  video.load();
-  // 余白（上下の黒帯）を埋めるため、液晶枠（.cabinet-lcd）全体にフィットさせる
-  video.style.objectFit = 'cover';
-  video.style.objectPosition = 'center center';
-  video.style.background = '#000';
-  video.src = CONFIG.stEntryVideoSrc;
-  video.muted = !soundEnabled;
-  video.currentTime = 0;
+  prepareVideoElement(video, CONFIG.stEntryVideoSrc, {
+    muted: true,
+    objectFit: 'cover',
+    objectPosition: 'center center',
+    loop: false
+  });
 
   await new Promise((resolve) => {
     let finished = false;
@@ -1376,7 +1446,6 @@ async function playStEntryVideo() {
         stAudio.pause();
         stAudio.currentTime = 0;
       }
-      // 次の動画用に objectFit を戻す
       video.style.objectFit = 'cover';
       resolve();
     };
@@ -1390,28 +1459,42 @@ async function playStEntryVideo() {
     video.addEventListener('ended', onDone, { once: true });
     video.addEventListener('error', onError, { once: true });
 
-    video.play().then(() => {
-      if (finished || !soundEnabled || !CONFIG.stEntryAudioSrc) return;
-      try {
-        stAudio = new Audio(CONFIG.stEntryAudioSrc);
-        stAudio.volume = CONFIG.stEntryAudioVolume;
-        stAudio.currentTime = 0;
-        stAudio.onended = () => {
-          if (finished || !soundEnabled) return;
-          if (!video.ended) {
-            video.muted = false;
-            video.play().catch(() => {});
-          }
-        };
-        stAudio.play().then(() => {
-          if (!finished) video.muted = true;
-        }).catch(() => {
-          if (!finished) video.muted = false;
-        });
-      } catch (_) {
+    (async () => {
+      await waitForVideoReady(video, 3500);
+      if (finished) return;
+      const played = await safePlayVideo(video, { allowMutedFallback: true });
+      if (!played) {
+        onError();
+        return;
+      }
+      if (finished || !soundEnabled) {
+        video.muted = true;
+        return;
+      }
+      if (CONFIG.stEntryAudioSrc) {
+        try {
+          stAudio = new Audio(CONFIG.stEntryAudioSrc);
+          stAudio.volume = CONFIG.stEntryAudioVolume;
+          stAudio.currentTime = 0;
+          stAudio.onended = () => {
+            if (finished || !soundEnabled) return;
+            if (!video.ended) {
+              video.muted = false;
+              safePlayVideo(video, { allowMutedFallback: true });
+            }
+          };
+          stAudio.play().then(() => {
+            if (!finished) video.muted = true;
+          }).catch(() => {
+            if (!finished) video.muted = false;
+          });
+        } catch (_) {
+          video.muted = false;
+        }
+      } else {
         video.muted = false;
       }
-    }).catch(onError);
+    })();
   });
 
   overlay.classList.add('hidden');
@@ -1439,14 +1522,13 @@ async function playSevenReachVideo(options = {}) {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
-  // 以前の再生状態をリセット
-  video.pause();
-  video.removeAttribute('src');
-  video.load();
-  video.style.objectPosition = 'center center';
-  video.src = CONFIG.sevenReachVideoSrc;
-  video.muted = true;
-  video.currentTime = 0;
+  // 以前の再生状態をリセットし、スマホ向けに安全に読み込み
+  prepareVideoElement(video, CONFIG.sevenReachVideoSrc, {
+    muted: true,
+    objectFit: 'cover',
+    objectPosition: 'center center',
+    loop: false
+  });
 
   activeSevenReachAudioPlaying = false;
   sevenReachAudio.pause();
@@ -1515,8 +1597,20 @@ async function playSevenReachVideo(options = {}) {
     video.addEventListener('ended', onEnded, { once: true });
     video.addEventListener('error', onError, { once: true });
 
-    video.play().then(() => {
-      if (finished || !soundEnabled || !CONFIG.sevenReachAudioSrc) return;
+    (async () => {
+      await waitForVideoReady(video, 4000);
+      if (finished) return;
+      const played = await safePlayVideo(video, { allowMutedFallback: true });
+      if (!played) {
+        onError();
+        return;
+      }
+      if (finished || !soundEnabled || !CONFIG.sevenReachAudioSrc) {
+        if (!finished && soundEnabled && !CONFIG.sevenReachAudioSrc) {
+          video.muted = false;
+        }
+        return;
+      }
       try {
         const resolvedAudio = new URL(CONFIG.sevenReachAudioSrc, window.location.href).href;
         if (sevenReachAudio.src !== resolvedAudio) {
@@ -1530,7 +1624,7 @@ async function playSevenReachVideo(options = {}) {
           activeSevenReachAudioPlaying = false;
           if (!video.ended) {
             video.muted = false;
-            video.play().catch(() => {});
+            safePlayVideo(video, { allowMutedFallback: true });
           }
         };
         sevenReachAudio.play().then(() => {
@@ -1546,7 +1640,7 @@ async function playSevenReachVideo(options = {}) {
         activeSevenReachAudioPlaying = false;
         video.muted = false;
       }
-    }).catch(onError);
+    })();
   });
 
   // レバーを引いた（outcome === 'pulled'）場合のみ後続動画を1回再生

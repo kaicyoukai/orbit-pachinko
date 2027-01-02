@@ -68,9 +68,16 @@ const CONFIG = {
       name: 'アウトサイダー',
       src: './bgm_outsider.mp3',
       unlockOnRush: true
+    },
+    {
+      name: '少女レイ〜はち・あじしおver〜',
+      src: './bgm_shojorei.mp3',
+      unlockOnLt: true,
+      bgVideoSrc: './bgm_shojorei.mp4'
     }
   ],
   rushAutoBgmIndex: 2, // ST突入時に自動で切り替わる曲（好きすぎて滅！〜体育祭ver.(ぎんだ・はいねる)）
+  ltAutoBgmIndex: 4,   // LT突入時に自動で切り替わる曲（少女レイ〜はち・あじしおver〜）
   bgmVolume: 0.35,
   // 7揃いリーチ後に再生する演出動画（GitHubのルートに同じファイル名で置くだけで再生されます）
   sevenReachVideoSrc: './seven_reach.mp4',
@@ -145,15 +152,16 @@ bgmAudio.loop = true;
 bgmAudio.preload = 'none';
 bgmAudio.volume = currentBgmVolume;
 
-function isTrackUnlocked(idx, unlockedFlag = rushBgmUnlocked) {
+function isTrackUnlocked(idx, unlockedFlag = rushBgmUnlocked, ltUnlockedFlag = Boolean(state && state.ltUnlocked)) {
   const track = CONFIG.normalBgmList[idx];
   if (!track) return false;
+  if (track.unlockOnLt && !ltUnlockedFlag) return false;
   if (track.unlockOnRush && !unlockedFlag) return false;
   return true;
 }
 
-function sanitizeBgmIndex(idx, unlockedFlag = rushBgmUnlocked) {
-  if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length && isTrackUnlocked(idx, unlockedFlag)) {
+function sanitizeBgmIndex(idx, unlockedFlag = rushBgmUnlocked, ltUnlockedFlag = Boolean(state && state.ltUnlocked)) {
+  if (Number.isInteger(idx) && idx >= 0 && idx < CONFIG.normalBgmList.length && isTrackUnlocked(idx, unlockedFlag, ltUnlockedFlag)) {
     return idx;
   }
   return 0;
@@ -165,7 +173,7 @@ function populateBgmSelect() {
   select.innerHTML = '';
   CONFIG.normalBgmList.forEach((track, idx) => {
     const unlocked = isTrackUnlocked(idx);
-    if (track.unlockOnRush && !unlocked) return; // 未解放のラッシュ曲は選択肢に出さない
+    if ((track.unlockOnRush || track.unlockOnLt) && !unlocked) return; // 未解放のラッシュ／LT曲は選択肢に出さない
     const opt = document.createElement('option');
     opt.value = String(idx);
     opt.textContent = track.name;
@@ -284,25 +292,111 @@ function handleModeBgmTransition() {
   }
 }
 
+function ensureBgmBgVideo() {
+  if ($('bgmBgVideo')) return $('bgmBgVideo');
+  const lcd = document.querySelector('.cabinet-lcd');
+  if (!lcd) return null;
+
+  const video = document.createElement('video');
+  video.id = 'bgmBgVideo';
+  video.muted = true; // 音声は BGM MP3 を優先して再生するため動画側は常時ミュート
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  // 数字・保留・カスタマイズ・BGMセレクターの後ろ（z-index: 0）に配置し、
+  // スクショの赤線範囲（.cabinet-lcd 全体）に合わせてトリミング表示
+  video.style.cssText = [
+    'position:absolute',
+    'inset:0',
+    'width:100%',
+    'height:100%',
+    'object-fit:cover',
+    'object-position:center center',
+    'z-index:0',
+    'pointer-events:none',
+    'display:none',
+    'background:#000'
+  ].join(';');
+
+  lcd.insertBefore(video, lcd.firstChild);
+  return video;
+}
+
+function syncBgmBgVideo(track, shouldPlay) {
+  const video = ensureBgmBgVideo();
+  if (!video) return;
+
+  if (!track || !track.bgVideoSrc) {
+    video.style.display = 'none';
+    video.pause();
+    return;
+  }
+
+  const resolved = new URL(track.bgVideoSrc, window.location.href).href;
+  if (video.src !== resolved) {
+    video.src = track.bgVideoSrc;
+    video.currentTime = 0;
+  }
+  video.muted = true;
+  video.style.display = 'block';
+
+  if (shouldPlay) {
+    if (Number.isFinite(bgmAudio.currentTime) && Math.abs(video.currentTime - bgmAudio.currentTime) > 0.35) {
+      try { video.currentTime = bgmAudio.currentTime; } catch (_) {}
+    }
+    video.play().catch((err) => {
+      console.warn('BGM背景動画を再生できません。', err);
+    });
+  } else {
+    video.pause();
+  }
+}
+
 function updateBgm() {
   handleModeBgmTransition();
   syncBgmSelect();
 
   bgmAudio.volume = currentBgmVolume;
+  const track = CONFIG.normalBgmList[selectedBgmIndex] || CONFIG.normalBgmList[0];
 
   if (!soundEnabled || isSevenReachVideoActive) {
     bgmAudio.pause();
+    syncBgmBgVideo(track, false);
     return;
   }
-  const track = CONFIG.normalBgmList[selectedBgmIndex] || CONFIG.normalBgmList[0];
   if (!track) return;
   const resolved = new URL(track.src, window.location.href).href;
-  if (bgmAudio.src !== resolved) {
+  const trackChanged = bgmAudio.src !== resolved;
+  if (trackChanged) {
     bgmAudio.src = track.src;
+    bgmAudio.currentTime = 0;
   }
-  bgmAudio.play().catch((err) => {
-    console.warn('BGMを再生できません（ファイル未配置またはブラウザ制限）。', err);
-  });
+  if (track.bgVideoSrc) {
+    const video = ensureBgmBgVideo();
+    if (video) {
+      const vResolved = new URL(track.bgVideoSrc, window.location.href).href;
+      if (video.src !== vResolved) {
+        video.src = track.bgVideoSrc;
+        video.currentTime = 0;
+      } else if (trackChanged) {
+        video.currentTime = 0;
+      }
+      video.muted = true;
+      video.style.display = 'block';
+    }
+    // MP3と無音動画を同じタイミングで再生開始
+    bgmAudio.play().then(() => {
+      syncBgmBgVideo(track, true);
+    }).catch((err) => {
+      console.warn('BGMを再生できません（ファイル未配置またはブラウザ制限）。', err);
+      syncBgmBgVideo(track, true);
+    });
+  } else {
+    syncBgmBgVideo(null, false);
+    bgmAudio.play().catch((err) => {
+      console.warn('BGMを再生できません（ファイル未配置またはブラウザ制限）。', err);
+    });
+  }
 }
 
 function rollFinalHoldColor(isHit) {
@@ -1491,6 +1585,9 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
     if (hitSym === '7' && !state.isLt) {
       state.isLt = true;
       state.ltUnlocked = true;
+      selectedBgmIndex = CONFIG.ltAutoBgmIndex;
+      userOverrodeRushBgm = false;
+      saveState();
     }
   }
 
@@ -1805,6 +1902,7 @@ function injectCabinetPartsStyles() {
     .cabinet-lcd .reel-row,
     .cabinet-lcd .reel-area {
       position: relative !important;
+      z-index: 2 !important;
       width: 74% !important;
       margin: 0 auto !important;
       left: 0 !important;

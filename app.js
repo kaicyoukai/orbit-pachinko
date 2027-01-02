@@ -1323,6 +1323,46 @@ function unlockLeverPullAudio() {
   }
 }
 
+function applyRect34VideoStyle(video) {
+  if (!video) return () => {};
+  const prevStyle = {
+    position: video.style.position,
+    top: video.style.top,
+    left: video.style.left,
+    width: video.style.width,
+    height: video.style.height,
+    maxWidth: video.style.maxWidth,
+    maxHeight: video.style.maxHeight,
+    objectFit: video.style.objectFit,
+    objectPosition: video.style.objectPosition,
+    transform: video.style.transform
+  };
+  // 赤線で囲った範囲（液晶内の上下左右）にぴったり収まり、3:4動画が見切れないフィット表示
+  video.style.position = 'absolute';
+  video.style.top = '1%';
+  video.style.left = '1%';
+  video.style.width = '98%';
+  video.style.height = '96%';
+  video.style.maxWidth = '98%';
+  video.style.maxHeight = '96%';
+  video.style.transform = 'none';
+  video.style.objectFit = 'contain';
+  video.style.objectPosition = 'center center';
+
+  return () => {
+    video.style.position = prevStyle.position;
+    video.style.top = prevStyle.top;
+    video.style.left = prevStyle.left;
+    video.style.width = prevStyle.width;
+    video.style.height = prevStyle.height;
+    video.style.maxWidth = prevStyle.maxWidth;
+    video.style.maxHeight = prevStyle.maxHeight;
+    video.style.objectFit = prevStyle.objectFit || 'cover';
+    video.style.objectPosition = prevStyle.objectPosition || 'center center';
+    video.style.transform = prevStyle.transform;
+  };
+}
+
 function playFollowupVideo(src) {
   return new Promise((resolve) => {
     const overlay = ensureSevenReachOverlay();
@@ -1359,6 +1399,7 @@ function playFollowupVideo(src) {
       leverPullAudio.pause();
       leverPullAudio.currentTime = 0;
       activeLeverPullAudioPlaying = false;
+      restoreVideoStyle();
       resolve();
     };
     const onDone = () => cleanup();
@@ -1377,9 +1418,10 @@ function playFollowupVideo(src) {
       video.play().catch(onError);
     };
 
+    const restoreVideoStyle = applyRect34VideoStyle(video);
     prepareVideoElement(video, src, {
       muted: true,
-      objectFit: 'cover',
+      objectFit: 'contain',
       objectPosition: 'center center',
       loop: false
     });
@@ -1430,9 +1472,10 @@ async function playStEntryVideo() {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
+  const restoreVideoStyle = applyRect34VideoStyle(video);
   prepareVideoElement(video, CONFIG.stEntryVideoSrc, {
     muted: true,
-    objectFit: 'cover',
+    objectFit: 'contain',
     objectPosition: 'center center',
     loop: false
   });
@@ -1452,7 +1495,7 @@ async function playStEntryVideo() {
         stAudio.pause();
         stAudio.currentTime = 0;
       }
-      video.style.objectFit = 'cover';
+      restoreVideoStyle();
       resolve();
     };
     const onDone = () => cleanup();
@@ -1527,9 +1570,10 @@ async function playLtEntryVideo() {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
+  const restoreVideoStyle = applyRect34VideoStyle(video);
   prepareVideoElement(video, CONFIG.ltEntryVideoSrc, {
     muted: true,
-    objectFit: 'cover',
+    objectFit: 'contain',
     objectPosition: 'center center',
     loop: false
   });
@@ -1551,7 +1595,7 @@ async function playLtEntryVideo() {
           ltAudio.currentTime = 0;
         } catch (_) {}
       }
-      video.style.objectFit = 'cover';
+      restoreVideoStyle();
       resolve();
     };
     const onDone = () => cleanup();

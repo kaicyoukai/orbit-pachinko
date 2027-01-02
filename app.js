@@ -1927,6 +1927,12 @@ $('resetButton')?.addEventListener('click', () => {
   selectedBgmIndex = 0;
   previousMode = 'normal';
   userOverrodeRushBgm = false;
+  isSevenReachVideoActive = false;
+  try {
+    bgmAudio.pause();
+    bgmAudio.currentTime = 0;
+  } catch (_) {}
+  syncBgmBgVideo(null, false);
   saveState();
   setReelsStatic(['1', '7', '9']);
   setHero('THE JOURNEY BEGINS', '', '');
@@ -2104,10 +2110,14 @@ function injectCabinetPartsStyles() {
       filter: brightness(1.25) drop-shadow(0 6px 14px rgba(80, 220, 255, 0.8));
     }
 
-    /* PC表示時のみカスタム位置をスマホ版と同じ高さバランスに微調整 */
+    /* PC表示時のみカスタム位置を赤枠（BGMセレクターのすぐ上）に配置 */
     @media (min-width: 601px) {
+      .cabinet-lcd #stCustomControl,
       #stCustomControl {
-        bottom: 26.5% !important;
+        bottom: 26.8% !important;
+        right: 2% !important;
+        transform: scale(0.58) !important;
+        transform-origin: right bottom !important;
       }
     }
 

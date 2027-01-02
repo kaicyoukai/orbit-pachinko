@@ -10,6 +10,7 @@ const CONFIG = {
   sevenHitRatioInNormal: 0.25, // 通常時大当たりのうち25%が7揃い（ST確定）
   sevenHitRatioInSt: 0.10,     // ST中大当たりのうち10%が7揃い
   stSpins: 100,
+  ltSpins: 138, // LT突入時の回転数
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   ltHitPerSpin: 1 - Math.pow(0.09, 1 / 100), // LT継続率91%
   jackpotBalls: 500,
@@ -87,6 +88,10 @@ const CONFIG = {
   stEntryVideoSrc: './st_entry.mp4',
   stEntryAudioSrc: '', // 別音声MP3を使う場合のみファイル名を指定（空なら動画音声を再生）
   stEntryAudioVolume: 1.0,
+  // LT突入直前に再生する演出動画（GitHubのルートに同じファイル名で置くだけで反映されます）
+  ltEntryVideoSrc: './lt_entry.mp4',
+  ltEntryAudioSrc: '', // 別音声MP3を使う場合のみファイル名を指定（空なら動画音声を再生）
+  ltEntryAudioVolume: 1.0,
   // レバーを引いた後動画用の別音声（MP3再生成功時は動画側をミュートし、失敗時のみ動画音声へフォールバック）
   leverPullAudioSrc: './seven_reach_lever_pull_audio.mp3',
   leverPullAudioVolume: 1.0,
@@ -1507,6 +1512,103 @@ async function playStEntryVideo() {
   }
 }
 
+async function playLtEntryVideo() {
+  if (!CONFIG.ltEntryVideoSrc) return;
+  const overlay = ensureSevenReachOverlay();
+  const video = $('sevenReachVideo');
+  const promptBadge = $('leverPromptBadge');
+  if (!video) return;
+
+  const wasPlayingBgm = !bgmAudio.paused;
+  isSevenReachVideoActive = true;
+  bgmAudio.pause();
+
+  overlay.classList.remove('hidden');
+  overlay.style.display = 'flex';
+  if (promptBadge) promptBadge.style.display = 'none';
+
+  prepareVideoElement(video, CONFIG.ltEntryVideoSrc, {
+    muted: true,
+    objectFit: 'cover',
+    objectPosition: 'center center',
+    loop: false
+  });
+
+  await new Promise((resolve) => {
+    let finished = false;
+    let ltAudio = null;
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      video.removeEventListener('ended', onDone);
+      video.removeEventListener('error', onError);
+      clearTimeout(fallbackTimer);
+      video.pause();
+      if (ltAudio) {
+        ltAudio.pause();
+        ltAudio.currentTime = 0;
+      }
+      video.style.objectFit = 'cover';
+      resolve();
+    };
+    const onDone = () => cleanup();
+    const onError = () => {
+      console.warn('LT突入動画を再生できません（ファイル未配置または非対応形式）。', video.error);
+      cleanup();
+    };
+    const fallbackTimer = setTimeout(cleanup, 30000);
+
+    video.addEventListener('ended', onDone, { once: true });
+    video.addEventListener('error', onError, { once: true });
+
+    (async () => {
+      await waitForVideoReady(video, 3500);
+      if (finished) return;
+      const played = await safePlayVideo(video, { allowMutedFallback: true });
+      if (!played) {
+        onError();
+        return;
+      }
+      if (finished || !soundEnabled) {
+        video.muted = true;
+        return;
+      }
+      if (CONFIG.ltEntryAudioSrc) {
+        try {
+          ltAudio = new Audio(CONFIG.ltEntryAudioSrc);
+          ltAudio.volume = CONFIG.ltEntryAudioVolume;
+          ltAudio.currentTime = 0;
+          ltAudio.onended = () => {
+            if (finished || !soundEnabled) return;
+            if (!video.ended) {
+              video.muted = false;
+              safePlayVideo(video, { allowMutedFallback: true });
+            }
+          };
+          ltAudio.play().then(() => {
+            if (!finished) video.muted = true;
+          }).catch(() => {
+            if (!finished) video.muted = false;
+          });
+        } catch (_) {
+          video.muted = false;
+        }
+      } else {
+        video.muted = false;
+      }
+    })();
+  });
+
+  overlay.classList.add('hidden');
+  overlay.style.display = 'none';
+  isSevenReachVideoActive = false;
+  if (wasPlayingBgm && soundEnabled) {
+    bgmAudio.volume = currentBgmVolume;
+    bgmAudio.play().catch(() => {});
+  }
+}
+
 async function playSevenReachVideo(options = {}) {
   const { playFollowup = true } = options;
   const overlay = ensureSevenReachOverlay();
@@ -1676,14 +1778,19 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
       rushBgmUnlocked = true;
     }
   } else {
-    state.stRemaining = CONFIG.stSpins;
+    let enteredLtNow = false;
     if (hitSym === '7' && !state.isLt) {
       state.isLt = true;
       state.ltUnlocked = true;
+      state.stRemaining = CONFIG.ltSpins;
       selectedBgmIndex = CONFIG.ltAutoBgmIndex;
       userOverrodeRushBgm = false;
+      enteredLtNow = true;
       saveState();
+    } else {
+      state.stRemaining = state.isLt ? CONFIG.ltSpins : CONFIG.stSpins;
     }
+    jackpot._enteredLtNow = enteredLtNow;
   }
 
   let bonusLabel = '';
@@ -1797,9 +1904,12 @@ async function spin(fromAuto = false) {
     $('spinStatus').textContent = 'REACH';
     await wait(fromAuto ? (isSlowAuto ? 760 : 420) : 980);
     if (isHit && leftSym === '7') {
+      const willEnterLt = state.mode === 'st' && !state.isLt;
       await playSevenReachVideo({ playFollowup: true });
       if (state.mode === 'normal') {
         await playStEntryVideo();
+      } else if (willEnterLt) {
+        await playLtEntryVideo();
       }
     }
   } else {
@@ -1822,13 +1932,23 @@ async function spin(fromAuto = false) {
       if (shouldPromote) {
         const entersRushAfterPromote = state.mode === 'st' || (Math.random() < CONFIG.stEntryRate);
         if (entersRushAfterPromote) {
+          const willEnterLt = state.mode === 'st' && !state.isLt;
           await playSevenReachVideo({ playFollowup: true });
           if (state.mode === 'normal') {
             await playStEntryVideo();
+          } else if (willEnterLt) {
+            await playLtEntryVideo();
           }
           setReelsStatic(['7', '7', '7']);
+          const wasLt = state.isLt;
           state.mode = 'st';
-          state.stRemaining = CONFIG.stSpins;
+          if (!wasLt) {
+            state.isLt = true;
+            state.ltUnlocked = true;
+            selectedBgmIndex = CONFIG.ltAutoBgmIndex;
+            userOverrodeRushBgm = false;
+          }
+          state.stRemaining = state.isLt ? CONFIG.ltSpins : CONFIG.stSpins;
           rushBgmUnlocked = true;
           state.jackpots += 1;
           state.balls += CONFIG.sevenJackpotBalls;

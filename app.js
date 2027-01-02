@@ -11,6 +11,7 @@ const CONFIG = {
   sevenHitRatioInSt: 0.10,     // ST中大当たりのうち10%が7揃い
   stSpins: 100,
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
+  ltHitPerSpin: 1 - Math.pow(0.09, 1 / 100), // LT継続率91%
   jackpotBalls: 500,
   sevenJackpotBalls: 3000, // 7揃いは確定で3000発
   stJackpotBalls: 1500,
@@ -28,7 +29,8 @@ const CONFIG = {
     normal: './hold_normal.png',
     green: './hold_green.png',
     red: './hold_red.png',
-    gold: './hold_gold.png'
+    gold: './hold_gold.png',
+    hachigurui: './hold_hachigurui.png' // LT専用カスタム「ハチグルイ」時の特殊保留画像
   },
   // 保留変化の占有率
   // 大当たり時：金10% / 赤30% / 緑45% / 変化なし(ノーマル)15%
@@ -91,6 +93,9 @@ const CONFIG = {
   redHoldAudioSrc: './red_hold_audio.mp3',
   goldHoldAudioSrc: './gold_hold_audio.mp3',
   holdAlertAudioVolume: 0.22,
+  // ハチグルイカスタム時の当たり確定入賞SE（MP3）
+  hachiguruiHitAudioSrc: './hachigurui_hit_audio.mp3',
+  hachiguruiHitAudioVolume: 0.5,
   // 動画外SEの音量倍率（レバー・ボタンの actionSoundVolume 以外へ適用）
   seVolumeScale: 0.35,
   // ボタン押下・レバー操作時の共通効果音（GitHubのルートに同じファイル名で置くだけで反映されます）
@@ -171,7 +176,94 @@ function populateBgmSelect() {
 function syncBgmSelect() {
   const select = $('bgmSelect');
   if (!select) return;
-  populateBgmSelect();
+  
+function ensureStCustomControl() {
+  if ($('stCustomControl')) return $('stCustomControl');
+  const lcd = document.querySelector('.cabinet-lcd');
+  if (!lcd) return null;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'stCustomControl';
+  wrap.className = 'st-custom-control';
+  wrap.style.cssText = [
+    'position:absolute',
+    'left:auto',
+    'right:2%',
+    'bottom:30%',
+    'z-index:16',
+    'display:none',
+    'align-items:center',
+    'gap:4px',
+    'padding:4px 8px',
+    'border-radius:999px',
+    'background:rgba(18,24,48,0.82)',
+    'border:1px solid rgba(255,213,79,0.55)',
+    'color:#ffe082',
+    'font-size:11px',
+    'white-space:nowrap',
+    'transform:scale(0.62)',
+    'transform-origin:right bottom'
+  ].join(';');
+
+  const label = document.createElement('span');
+  label.textContent = 'カスタム';
+  label.style.cssText = 'font-weight:700;';
+
+  const select = document.createElement('select');
+  select.id = 'stCustomSelect';
+  select.setAttribute('aria-label', 'STカスタム選択');
+  select.style.cssText = 'background:#0d1324;color:#fff;border:1px solid rgba(255,213,79,0.45);border-radius:6px;padding:2px 6px;font-size:11px;cursor:pointer;';
+
+  select.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === 'opush' || val === 'zensoku_air' || (val === 'hachigurui' && state.ltUnlocked)) {
+      state.stCustom = val;
+      saveState();
+      renderHoldLamps();
+    }
+  });
+
+  wrap.appendChild(label);
+  wrap.appendChild(select);
+  lcd.appendChild(wrap);
+  return wrap;
+}
+
+function syncStCustomControl() {
+  const wrap = ensureStCustomControl();
+  if (!wrap) return;
+  const select = $('stCustomSelect');
+  if (!select) return;
+
+  if (state.mode !== 'st') {
+    wrap.style.display = 'none';
+    return;
+  }
+
+  wrap.style.display = 'inline-flex';
+  const options = [
+    { value: 'opush', label: 'オプッシュ' },
+    { value: 'zensoku_air', label: '喘息エアー' }
+  ];
+  if (state.ltUnlocked) {
+    options.push({ value: 'hachigurui', label: 'ハチグルイ' });
+  }
+
+  select.innerHTML = '';
+  options.forEach((optData) => {
+    const opt = document.createElement('option');
+    opt.value = optData.value;
+    opt.textContent = optData.label;
+    select.appendChild(opt);
+  });
+
+  if (state.stCustom === 'hachigurui' && !state.ltUnlocked) {
+    state.stCustom = 'opush';
+  }
+  select.value = state.stCustom || 'opush';
+}
+
+populateBgmSelect();
   selectedBgmIndex = sanitizeBgmIndex(selectedBgmIndex);
   select.value = String(selectedBgmIndex);
 }
@@ -465,7 +557,10 @@ function freshState() {
     totalSpins: 0,
     jackpots: 0,
     mode: 'normal',
+    isLt: false,
     stRemaining: 0,
+    stCustom: 'opush', // 'opush' | 'zensoku_air' | 'hachigurui'
+    ltUnlocked: false,
     history: [],
     lastMessage: '',
     selectedBgmIndex: 0,
@@ -481,6 +576,10 @@ function loadState() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return freshState();
     const mode = parsed.mode === 'st' ? 'st' : 'normal';
+    const isLt = mode === 'st' && Boolean(parsed.isLt);
+    const ltUnlocked = Boolean(parsed.ltUnlocked) || isLt;
+    const rawCustom = parsed.stCustom;
+    const validCustom = (rawCustom === 'zensoku_air' || (rawCustom === 'hachigurui' && ltUnlocked)) ? rawCustom : 'opush';
     const unlocked = Boolean(parsed.rushBgmUnlocked) || mode === 'st';
     const rawIdx = Number.isInteger(parsed.selectedBgmIndex) ? parsed.selectedBgmIndex : 0;
     const validIdx = sanitizeBgmIndex(rawIdx, unlocked);
@@ -489,6 +588,9 @@ function loadState() {
       totalSpins: Number.isFinite(parsed.totalSpins) && parsed.totalSpins >= 0 ? parsed.totalSpins : 0,
       jackpots: Number.isFinite(parsed.jackpots) && parsed.jackpots >= 0 ? parsed.jackpots : 0,
       mode,
+      isLt,
+      ltUnlocked,
+      stCustom: validCustom,
       stRemaining: Number.isFinite(parsed.stRemaining) && parsed.stRemaining >= 0 ? parsed.stRemaining : 0,
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
       lastMessage: '',
@@ -535,10 +637,11 @@ function createHoldLampElement(entry, isReading) {
     lamp.className = 'hold-lamp empty';
     return lamp;
   }
-  const color = entry.currentColor || entry.finalColor || 'normal';
+  const isHachigurui = state.mode === 'st' && state.stCustom === 'hachigurui';
+  const color = isHachigurui ? 'hachigurui' : (entry.currentColor || entry.finalColor || 'normal');
   lamp.className = `hold-lamp active color-${color}${isReading ? ' reading' : ''}`;
 
-  const src = CONFIG.holdImages[color] || CONFIG.holdImages.normal;
+  const src = isHachigurui ? CONFIG.holdImages.hachigurui : (CONFIG.holdImages[color] || CONFIG.holdImages.normal);
   const img = document.createElement('img');
   img.src = src;
   img.alt = `保留(${color})`;
@@ -570,8 +673,9 @@ function render() {
   $('balls').textContent = formatNumber(state.balls);
   $('totalSpins').textContent = formatNumber(state.totalSpins);
   $('jackpots').textContent = formatNumber(state.jackpots);
-  $('stateText').textContent = state.mode === 'st' ? `ST ${state.stRemaining}回` : '通常';
-  $('modePill').textContent = state.mode === 'st' ? `ST 残り${state.stRemaining}回` : '通常時';
+  const modeLabel = state.isLt ? 'LT' : 'ST';
+  $('stateText').textContent = state.mode === 'st' ? `${modeLabel} ${state.stRemaining}回` : '通常';
+  $('modePill').textContent = state.mode === 'st' ? `${modeLabel} 残り${state.stRemaining}回` : '通常時';
   $('heroMessage').textContent = '';
   const spinBtnEl = $('spinButton');
   if (spinBtnEl) {
@@ -590,6 +694,7 @@ function render() {
     state.history.forEach((item) => { const li = document.createElement('li'); li.textContent = item; $('history').appendChild(li); });
   }
   renderHoldLamps();
+  syncStCustomControl();
   updateBgm();
 }
 
@@ -648,7 +753,9 @@ function playTone(freq = 440, duration = 0.12, type = 'sine', gainPeak = 0.07) {
 
 function addHistory(text) { state.history.unshift(`${new Date().toLocaleTimeString('ja-JP')}　${text}`); state.history = state.history.slice(0, 20); }
 function hitRoll() {
-  if (state.mode === 'st') return Math.random() < CONFIG.stHitPerSpin;
+  if (state.mode === 'st') {
+    return Math.random() < (state.isLt ? CONFIG.ltHitPerSpin : CONFIG.stHitPerSpin);
+  }
   return Math.random() < 1 / CONFIG.normalHitDenominator;
 }
 
@@ -659,6 +766,27 @@ redHoldAudio.volume = CONFIG.holdAlertAudioVolume * (CONFIG.seVolumeScale ?? 1.0
 const goldHoldAudio = new Audio(CONFIG.goldHoldAudioSrc);
 goldHoldAudio.preload = 'auto';
 goldHoldAudio.volume = CONFIG.holdAlertAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
+
+const hachiguruiHitAudio = new Audio(CONFIG.hachiguruiHitAudioSrc);
+hachiguruiHitAudio.preload = 'auto';
+hachiguruiHitAudio.volume = CONFIG.hachiguruiHitAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
+
+function playHachiguruiHitAudio() {
+  if (!soundEnabled || !CONFIG.hachiguruiHitAudioSrc) return;
+  try {
+    const resolved = new URL(CONFIG.hachiguruiHitAudioSrc, window.location.href).href;
+    if (hachiguruiHitAudio.src !== resolved) {
+      hachiguruiHitAudio.src = CONFIG.hachiguruiHitAudioSrc;
+    }
+    hachiguruiHitAudio.volume = CONFIG.hachiguruiHitAudioVolume * (CONFIG.seVolumeScale ?? 1.0);
+    hachiguruiHitAudio.currentTime = 0;
+    hachiguruiHitAudio.play().catch((err) => {
+      console.warn('ハチグルイ確定音を再生できません。', err);
+    });
+  } catch (err) {
+    console.warn('ハチグルイ確定音の再生処理に失敗しました。', err);
+  }
+}
 
 const actionSoundAudio = new Audio(CONFIG.actionSoundSrc);
 actionSoundAudio.preload = 'auto';
@@ -710,9 +838,15 @@ function enqueueHold() {
   const entry = createHoldEntry();
   holdQueue.push(entry);
   renderHoldLamps();
-  const initialColor = entry.currentColor || entry.finalColor;
-  if (initialColor === 'red' || initialColor === 'gold') {
-    playHoldAlertAudio(initialColor);
+  if (state.mode === 'st' && state.stCustom === 'hachigurui') {
+    if (entry.isHit) {
+      playHachiguruiHitAudio();
+    }
+  } else {
+    const initialColor = entry.currentColor || entry.finalColor;
+    if (initialColor === 'red' || initialColor === 'gold') {
+      playHoldAlertAudio(initialColor);
+    }
   }
   return true;
 }
@@ -1355,6 +1489,10 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
     }
   } else {
     state.stRemaining = CONFIG.stSpins;
+    if (hitSym === '7' && !state.isLt) {
+      state.isLt = true;
+      state.ltUnlocked = true;
+    }
   }
 
   let bonusLabel = '';
@@ -1366,8 +1504,8 @@ function jackpot(hitSym = '7', skipStaticReels = false) {
         ? (hitSym === '7' ? '7揃い大当たり！ ST確定突入！' : '初当たり！ ST突入！')
         : '初当たり！ 通常に戻ります')
     : (hitSym === '7'
-        ? `ST中 7揃い大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' ')
-        : `ST中大当たり！ ${bonusLabel} ST継続！`.replace('  ', ' '));
+        ? `${state.isLt ? 'LT突入！' : 'ST中'} 7揃い大当たり！ ${bonusLabel} ${state.isLt ? 'LT継続！' : 'ST継続！'}`.replace('  ', ' ')
+        : `${state.isLt ? 'LT' : 'ST'}中大当たり！ ${bonusLabel} ${state.isLt ? 'LT継続！' : 'ST継続！'}`.replace('  ', ' '));
 
   const heroTitle = '';
 
@@ -1531,6 +1669,7 @@ async function spin(fromAuto = false) {
 
     if (state.mode === 'st' && state.stRemaining <= 0) {
       state.mode = 'normal';
+      state.isLt = false;
       state.stRemaining = 0;
       setHero('ST END', 'ST終了', '');
     }
@@ -1564,6 +1703,7 @@ $('soundButton').addEventListener('click', () => {
     try {
       redHoldAudio.load();
       goldHoldAudio.load();
+      hachiguruiHitAudio.load();
       actionSoundAudio.load();
     } catch (_) {}
   }

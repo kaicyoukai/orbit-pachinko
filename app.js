@@ -733,8 +733,9 @@ function createHoldLampElement(entry, isReading) {
     return lamp;
   }
   const isHachigurui = state.mode === 'st' && state.stCustom === 'hachigurui';
+  const isLtHachiguruiHit = Boolean(isHachigurui && state.isLt && entry.isHit);
   const color = isHachigurui ? 'hachigurui' : (entry.currentColor || entry.finalColor || 'normal');
-  lamp.className = `hold-lamp active color-${color}${isReading ? ' reading' : ''}`;
+  lamp.className = `hold-lamp active color-${color}${isReading ? ' reading' : ''}${isLtHachiguruiHit ? ' hachigurui-hit-glow' : ''}`;
 
   const src = isHachigurui ? CONFIG.holdImages.hachigurui : (CONFIG.holdImages[color] || CONFIG.holdImages.normal);
   const img = document.createElement('img');
@@ -2101,6 +2102,36 @@ function injectCabinetPartsStyles() {
     .cabinet-overlay-lever:active {
       transform: translate(-50%, 10%) scale(0.96, 1.05) perspective(300px) rotateX(24deg);
       filter: brightness(1.25) drop-shadow(0 6px 14px rgba(80, 220, 255, 0.8));
+    }
+
+    /* LT中・ハチグルイカスタム時：当たり確定保留の強調発光 */
+    .hold-lamp.hachigurui-hit-glow {
+      position: relative;
+      border-radius: 999px;
+      animation: hachiguruiHitPulse 0.72s ease-in-out infinite alternate !important;
+      z-index: 20;
+    }
+    .hold-lamp.hachigurui-hit-glow::after {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 999px;
+      border: 2px solid #fff59d;
+      box-shadow:
+        0 0 12px #ff1744,
+        0 0 24px #ffea00,
+        inset 0 0 10px rgba(255, 255, 255, 0.9);
+      pointer-events: none;
+    }
+    @keyframes hachiguruiHitPulse {
+      0% {
+        transform: scale(1.06);
+        filter: brightness(1.35) saturate(1.4) drop-shadow(0 0 8px rgba(255, 23, 68, 0.95));
+      }
+      100% {
+        transform: scale(1.24);
+        filter: brightness(1.9) saturate(1.85) drop-shadow(0 0 18px rgba(255, 234, 0, 1));
+      }
     }
   `;
   document.head.appendChild(style);

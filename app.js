@@ -1527,9 +1527,32 @@ async function playLtEntryVideo() {
   overlay.style.display = 'flex';
   if (promptBadge) promptBadge.style.display = 'none';
 
+  // lt_entry.mp4 のみ赤枠範囲（液晶全体に近い広めの枠・全体が切れないフィット表示）で再生
+  const prevStyle = {
+    position: video.style.position,
+    top: video.style.top,
+    left: video.style.left,
+    width: video.style.width,
+    height: video.style.height,
+    maxWidth: video.style.maxWidth,
+    maxHeight: video.style.maxHeight,
+    objectFit: video.style.objectFit,
+    objectPosition: video.style.objectPosition,
+    transform: video.style.transform
+  };
+
+  video.style.position = 'absolute';
+  video.style.top = '1%';
+  video.style.left = '1%';
+  video.style.width = '98%';
+  video.style.height = '96%';
+  video.style.maxWidth = '98%';
+  video.style.maxHeight = '96%';
+  video.style.transform = 'none';
+
   prepareVideoElement(video, CONFIG.ltEntryVideoSrc, {
     muted: true,
-    objectFit: 'cover',
+    objectFit: 'contain',
     objectPosition: 'center center',
     loop: false
   });
@@ -1544,12 +1567,23 @@ async function playLtEntryVideo() {
       video.removeEventListener('ended', onDone);
       video.removeEventListener('error', onError);
       clearTimeout(fallbackTimer);
-      video.pause();
+      try { video.pause(); } catch (_) {}
       if (ltAudio) {
-        ltAudio.pause();
-        ltAudio.currentTime = 0;
+        try {
+          ltAudio.pause();
+          ltAudio.currentTime = 0;
+        } catch (_) {}
       }
-      video.style.objectFit = 'cover';
+      video.style.position = prevStyle.position;
+      video.style.top = prevStyle.top;
+      video.style.left = prevStyle.left;
+      video.style.width = prevStyle.width;
+      video.style.height = prevStyle.height;
+      video.style.maxWidth = prevStyle.maxWidth;
+      video.style.maxHeight = prevStyle.maxHeight;
+      video.style.objectFit = prevStyle.objectFit || 'cover';
+      video.style.objectPosition = prevStyle.objectPosition || 'center center';
+      video.style.transform = prevStyle.transform;
       resolve();
     };
     const onDone = () => cleanup();

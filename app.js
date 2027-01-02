@@ -102,7 +102,7 @@ const CONFIG = {
   holdAlertAudioVolume: 0.22,
   // ハチグルイカスタム時の当たり確定入賞SE（MP3）
   hachiguruiHitAudioSrc: './hachigurui_hit_audio.mp3',
-  hachiguruiHitAudioVolume: 0.5,
+  hachiguruiHitAudioVolume: 0.72,
   // 動画外SEの音量倍率（レバー・ボタンの actionSoundVolume 以外へ適用）
   seVolumeScale: 0.35,
   // ボタン押下・レバー操作時の共通効果音（GitHubのルートに同じファイル名で置くだけで反映されます）
@@ -2102,6 +2102,13 @@ function injectCabinetPartsStyles() {
     .cabinet-overlay-lever:active {
       transform: translate(-50%, 10%) scale(0.96, 1.05) perspective(300px) rotateX(24deg);
       filter: brightness(1.25) drop-shadow(0 6px 14px rgba(80, 220, 255, 0.8));
+    }
+
+    /* PC表示時のみカスタム位置をスマホ版と同じ高さバランスに微調整 */
+    @media (min-width: 601px) {
+      #stCustomControl {
+        bottom: 26.5% !important;
+      }
     }
 
     /* LT中・ハチグルイカスタム時：当たり確定保留の強調発光 */

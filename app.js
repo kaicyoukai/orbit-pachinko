@@ -176,7 +176,11 @@ function populateBgmSelect() {
 function syncBgmSelect() {
   const select = $('bgmSelect');
   if (!select) return;
-  
+  populateBgmSelect();
+  selectedBgmIndex = sanitizeBgmIndex(selectedBgmIndex);
+  select.value = String(selectedBgmIndex);
+}
+
 function ensureStCustomControl() {
   if ($('stCustomControl')) return $('stCustomControl');
   const lcd = document.querySelector('.cabinet-lcd');
@@ -261,11 +265,6 @@ function syncStCustomControl() {
     state.stCustom = 'opush';
   }
   select.value = state.stCustom || 'opush';
-}
-
-populateBgmSelect();
-  selectedBgmIndex = sanitizeBgmIndex(selectedBgmIndex);
-  select.value = String(selectedBgmIndex);
 }
 
 function handleModeBgmTransition() {
@@ -1722,11 +1721,15 @@ if (bgmSelectEl) {
     }
   });
 }
-$('resetButton').addEventListener('click', () => {
-  const ok = window.confirm('持ち玉・回転数・大当たり履歴を初期化します。よろしいですか？');
+$('resetButton')?.addEventListener('click', () => {
+  const ok = window.confirm('持ち玉・回転数・大当たり履歴・現在の状況を初期化します。よろしいですか？');
   if (!ok) return;
   stopAuto();
+  busy = false;
   holdQueue = [];
+  try {
+    localStorage.removeItem(CONFIG.storageKey);
+  } catch (_) {}
   state = freshState();
   rushBgmUnlocked = false;
   selectedBgmIndex = 0;
@@ -1735,7 +1738,8 @@ $('resetButton').addEventListener('click', () => {
   saveState();
   setReelsStatic(['1', '7', '9']);
   setHero('THE JOURNEY BEGINS', '', '');
-  $('spinStatus').textContent = 'READY';
+  const statusEl = $('spinStatus');
+  if (statusEl) statusEl.textContent = 'READY';
   render();
 });
 window.addEventListener('beforeunload', saveState);

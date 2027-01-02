@@ -1337,16 +1337,16 @@ function applyRect34VideoStyle(video) {
     objectPosition: video.style.objectPosition,
     transform: video.style.transform
   };
-  // 赤線で囲った範囲（液晶内の上下左右）にぴったり収まり、3:4動画が見切れないフィット表示
+  // 赤線で囲った範囲（液晶枠全体）に空白なくフィット表示
   video.style.position = 'absolute';
-  video.style.top = '1%';
-  video.style.left = '1%';
-  video.style.width = '98%';
-  video.style.height = '96%';
-  video.style.maxWidth = '98%';
-  video.style.maxHeight = '96%';
+  video.style.top = '0';
+  video.style.left = '0';
+  video.style.width = '100%';
+  video.style.height = '100%';
+  video.style.maxWidth = '100%';
+  video.style.maxHeight = '100%';
   video.style.transform = 'none';
-  video.style.objectFit = 'contain';
+  video.style.objectFit = 'cover';
   video.style.objectPosition = 'center center';
 
   return () => {
@@ -1421,7 +1421,7 @@ function playFollowupVideo(src) {
     const restoreVideoStyle = applyRect34VideoStyle(video);
     prepareVideoElement(video, src, {
       muted: true,
-      objectFit: 'contain',
+      objectFit: 'cover',
       objectPosition: 'center center',
       loop: false
     });
@@ -1475,7 +1475,7 @@ async function playStEntryVideo() {
   const restoreVideoStyle = applyRect34VideoStyle(video);
   prepareVideoElement(video, CONFIG.stEntryVideoSrc, {
     muted: true,
-    objectFit: 'contain',
+    objectFit: 'cover',
     objectPosition: 'center center',
     loop: false
   });
@@ -1573,7 +1573,7 @@ async function playLtEntryVideo() {
   const restoreVideoStyle = applyRect34VideoStyle(video);
   prepareVideoElement(video, CONFIG.ltEntryVideoSrc, {
     muted: true,
-    objectFit: 'contain',
+    objectFit: 'cover',
     objectPosition: 'center center',
     loop: false
   });

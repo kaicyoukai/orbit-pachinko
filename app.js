@@ -13,7 +13,7 @@ const CONFIG = {
   ltSpins: 138, // LT突入時の回転数
   stHitPerSpin: 1 - Math.pow(0.2, 1 / 100),
   ltHitPerSpin: 1 - Math.pow(0.09, 1 / 100), // LT継続率91%
-  jackpotBalls: 500,
+  jackpotBalls: 1500,
   sevenJackpotBalls: 3000, // 7揃いは確定で3000発
   stJackpotBalls: 1500,
   // ST中大当たりの出玉振り分け：6000発 3% / 3000発 10% / 1500発 87%
@@ -1380,7 +1380,7 @@ function playFollowupVideo(src) {
     prepareVideoElement(video, src, {
       muted: true,
       objectFit: 'cover',
-      objectPosition: '38% center',
+      objectPosition: 'center center',
       loop: false
     });
 
